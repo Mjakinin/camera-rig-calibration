@@ -1,0 +1,5 @@
+*.obj -text
+*.glb -text
+*.dae -text
+*.stl -text
+*.bin -text
