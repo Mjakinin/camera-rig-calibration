@@ -1,0 +1,16 @@
+*.dae -text
+*.stl -text
+*.obj -text
+*.fbx -text
+*.glb -text
+*.gltf -text
+*.mesh -text
+*.png -text
+*.jpg -text
+*.jpeg -text
+*.db -text
+*.sqlite -text
+*.bin -text
+*.ply -text
+*.bag -text
+*.mcap -text
