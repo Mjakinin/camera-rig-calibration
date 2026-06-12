@@ -11,16 +11,16 @@ Because the trajectory is almost 1D, that rotation is underconstrained for orien
 Model:
 R_gt ~= A * R_colmap_camera_to_world * C
 
-Evaluated registered frames: 92
+Evaluated registered frames: 129
 Best C index: 18
 
 Rotation error is SO(3) geodesic angle in degrees.
 
-RMSE_deg:   4.692426
-Mean_deg:   4.080234
-Median_deg: 3.488107
-Min_deg:    0.726716
-Max_deg:    9.932118
+RMSE_deg:   16.311855
+Mean_deg:   5.655555
+Median_deg: 3.322815
+Min_deg:    1.583828
+Max_deg:    176.984297
 
 CSV: results/bus_real_data/04_colmap_moving_sequence/sim3_eval_vs_gt/rotation_eval_orientation_aligned/rotation_errors_by_frame.csv
 Worst-first CSV: results/bus_real_data/04_colmap_moving_sequence/sim3_eval_vs_gt/rotation_eval_orientation_aligned/rotation_errors_sorted_worst_first.csv
