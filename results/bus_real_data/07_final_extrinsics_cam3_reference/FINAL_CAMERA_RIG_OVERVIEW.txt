@@ -2,8 +2,6 @@ FINAL CAMERA RIG EXTRINSICS
 ===========================
 
 Reference camera: cam_edge_3
-
-Ground truth is used only for error evaluation.
 COLMAP relay uses no-GT metric scale from known 0.17 m ArUco markers.
 
 FINAL ESTIMATES
@@ -49,13 +47,3 @@ cam_edge_3 -> cam_edge_5
   method:       Relay GT-motion oracle
   chain:        root_marker=8@frame=91, target_marker=11@frame=130
   error:        16.85 cm, 12.29 deg
-
-ALL CAMERA-TO-CAMERA PAIRS
---------------------------
-Full pairwise camera-to-camera transforms are written to:
-  results/bus_real_data/07_final_extrinsics_cam3_reference/pairwise_extrinsics_summary.csv
-
-Files:
-  results/bus_real_data/07_final_extrinsics_cam3_reference/FINAL_CAMERA_RIG_OVERVIEW.txt
-  results/bus_real_data/07_final_extrinsics_cam3_reference/FINAL_CAMERA_RIG_OVERVIEW.md
-  results/bus_real_data/07_final_extrinsics_cam3_reference/pairwise_extrinsics_summary.csv

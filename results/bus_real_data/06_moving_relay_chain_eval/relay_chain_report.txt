@@ -2,8 +2,8 @@ Moving-camera relay chain evaluation
 ====================================
 
 Root camera: cam_edge_3
-COLMAP poses loaded: 129
-COLMAP scale used from ArUco metric overlap, no GT: 0.77794587944
+COLMAP poses loaded: 204
+COLMAP scale used from ArUco metric overlap, no GT: 0.762142493734
 
 Interpretation:
 - GT_motion uses commanded moving-camera poses.
@@ -12,47 +12,47 @@ Interpretation:
 
 cam3_to_cam0 | GT_motion
 ------------------------
-m03@f0062 -> m04@f0071 | trans=  12.70 cm | rot=  4.44 deg | root_static_dist=4.42 m | target_static_dist=2.54 m
-m07@f0080 -> m04@f0071 | trans=  19.15 cm | rot=  3.79 deg | root_static_dist=5.71 m | target_static_dist=2.54 m
-m08@f0091 -> m04@f0071 | trans=  35.94 cm | rot=  8.34 deg | root_static_dist=6.06 m | target_static_dist=2.54 m
-m05@f0086 -> m04@f0071 | trans=  39.65 cm | rot=  9.46 deg | root_static_dist=5.38 m | target_static_dist=2.54 m
-m01@f0032 -> m04@f0071 | trans=  53.41 cm | rot=  8.94 deg | root_static_dist=1.39 m | target_static_dist=2.54 m
-m02@f0017 -> m04@f0071 | trans=  71.18 cm | rot=  9.56 deg | root_static_dist=2.60 m | target_static_dist=2.54 m
-m06@f0082 -> m04@f0071 | trans= 159.00 cm | rot= 42.47 deg | root_static_dist=5.62 m | target_static_dist=2.54 m
+m03@f0063 -> m04@f0072 | trans=  12.38 cm | rot= 11.53 deg | root_static_dist=4.42 m | target_static_dist=2.54 m
+m07@f0080 -> m04@f0072 | trans=  14.91 cm | rot=  3.08 deg | root_static_dist=5.71 m | target_static_dist=2.54 m
+m08@f0092 -> m04@f0072 | trans=  40.46 cm | rot= 14.93 deg | root_static_dist=6.06 m | target_static_dist=2.54 m
+m05@f0086 -> m04@f0072 | trans=  41.90 cm | rot= 15.24 deg | root_static_dist=5.38 m | target_static_dist=2.54 m
+m01@f0032 -> m04@f0072 | trans=  49.45 cm | rot=  4.23 deg | root_static_dist=1.39 m | target_static_dist=2.54 m
+m02@f0017 -> m04@f0072 | trans=  67.77 cm | rot=  4.11 deg | root_static_dist=2.60 m | target_static_dist=2.54 m
+m06@f0082 -> m04@f0072 | trans= 159.30 cm | rot= 37.04 deg | root_static_dist=5.62 m | target_static_dist=2.54 m
 
 cam3_to_cam0 | COLMAP_motion
 ----------------------------
-m07@f0080 -> m04@f0071 | trans=  20.91 cm | rot=  2.24 deg | root_static_dist=5.71 m | target_static_dist=2.54 m
-m03@f0062 -> m04@f0071 | trans=  22.30 cm | rot=  4.43 deg | root_static_dist=4.42 m | target_static_dist=2.54 m
-m02@f0017 -> m04@f0071 | trans=  25.06 cm | rot=  5.34 deg | root_static_dist=2.60 m | target_static_dist=2.54 m
-m08@f0091 -> m04@f0071 | trans=  25.27 cm | rot=  2.51 deg | root_static_dist=6.06 m | target_static_dist=2.54 m
-m05@f0086 -> m04@f0071 | trans=  28.22 cm | rot=  4.35 deg | root_static_dist=5.38 m | target_static_dist=2.54 m
-m01@f0032 -> m04@f0071 | trans=  29.18 cm | rot=  6.20 deg | root_static_dist=1.39 m | target_static_dist=2.54 m
-m06@f0082 -> m04@f0071 | trans= 158.04 cm | rot= 43.41 deg | root_static_dist=5.62 m | target_static_dist=2.54 m
+m02@f0017 -> m04@f0072 | trans=  18.36 cm | rot=  5.32 deg | root_static_dist=2.60 m | target_static_dist=2.54 m
+m01@f0032 -> m04@f0072 | trans=  19.08 cm | rot=  5.55 deg | root_static_dist=1.39 m | target_static_dist=2.54 m
+m07@f0080 -> m04@f0072 | trans=  20.67 cm | rot=  2.27 deg | root_static_dist=5.71 m | target_static_dist=2.54 m
+m03@f0063 -> m04@f0072 | trans=  22.92 cm | rot=  4.62 deg | root_static_dist=4.42 m | target_static_dist=2.54 m
+m08@f0092 -> m04@f0072 | trans=  27.78 cm | rot=  2.90 deg | root_static_dist=6.06 m | target_static_dist=2.54 m
+m05@f0086 -> m04@f0072 | trans=  28.51 cm | rot=  4.44 deg | root_static_dist=5.38 m | target_static_dist=2.54 m
+m06@f0082 -> m04@f0072 | trans= 158.57 cm | rot= 43.50 deg | root_static_dist=5.62 m | target_static_dist=2.54 m
 
 cam3_to_cam5 | GT_motion
 ------------------------
-m08@f0091 -> m11@f0130 | trans=  16.85 cm | rot= 12.29 deg | root_static_dist=6.06 m | target_static_dist=2.33 m
-m03@f0062 -> m13@f0128 | trans=  19.82 cm | rot=  7.69 deg | root_static_dist=4.42 m | target_static_dist=2.26 m
-m08@f0091 -> m13@f0128 | trans=  20.09 cm | rot= 12.53 deg | root_static_dist=6.06 m | target_static_dist=2.26 m
-m03@f0062 -> m11@f0130 | trans=  24.48 cm | rot=  7.63 deg | root_static_dist=4.42 m | target_static_dist=2.33 m
-m08@f0091 -> m10@f0105 | trans=  26.64 cm | rot= 10.62 deg | root_static_dist=6.06 m | target_static_dist=3.64 m
-m03@f0062 -> m10@f0105 | trans=  28.12 cm | rot=  5.68 deg | root_static_dist=4.42 m | target_static_dist=3.64 m
-m03@f0062 -> m12@f0118 | trans=  28.98 cm | rot= 10.68 deg | root_static_dist=4.42 m | target_static_dist=2.86 m
-m08@f0091 -> m12@f0118 | trans=  31.47 cm | rot= 15.71 deg | root_static_dist=6.06 m | target_static_dist=2.86 m
-m03@f0062 -> m09@f0121 | trans=  31.79 cm | rot= 16.46 deg | root_static_dist=4.42 m | target_static_dist=3.12 m
-m05@f0086 -> m11@f0130 | trans=  34.62 cm | rot= 14.51 deg | root_static_dist=5.38 m | target_static_dist=2.33 m
+m05@f0086 -> m11@f0136 | trans=  23.63 cm | rot=  5.49 deg | root_static_dist=5.38 m | target_static_dist=2.33 m
+m05@f0086 -> m13@f0135 | trans=  24.55 cm | rot=  4.42 deg | root_static_dist=5.38 m | target_static_dist=2.26 m
+m08@f0092 -> m13@f0135 | trans=  32.68 cm | rot=  6.82 deg | root_static_dist=6.06 m | target_static_dist=2.26 m
+m08@f0092 -> m11@f0136 | trans=  35.60 cm | rot=  7.99 deg | root_static_dist=6.06 m | target_static_dist=2.33 m
+m08@f0092 -> m12@f0111 | trans=  48.10 cm | rot= 16.04 deg | root_static_dist=6.06 m | target_static_dist=2.86 m
+m03@f0063 -> m12@f0111 | trans=  51.58 cm | rot= 11.37 deg | root_static_dist=4.42 m | target_static_dist=2.86 m
+m03@f0063 -> m10@f0105 | trans=  52.25 cm | rot= 12.07 deg | root_static_dist=4.42 m | target_static_dist=3.64 m
+m03@f0063 -> m09@f0144 | trans=  53.30 cm | rot=  5.85 deg | root_static_dist=4.42 m | target_static_dist=3.12 m
+m08@f0092 -> m10@f0105 | trans=  59.77 cm | rot= 16.85 deg | root_static_dist=6.06 m | target_static_dist=3.64 m
+m07@f0080 -> m10@f0105 | trans=  59.90 cm | rot=  5.02 deg | root_static_dist=5.71 m | target_static_dist=3.64 m
 
 cam3_to_cam5 | COLMAP_motion
 ----------------------------
-m07@f0080 -> m12@f0118 | trans=   9.72 cm | rot=  4.08 deg | root_static_dist=5.71 m | target_static_dist=2.86 m
-m07@f0080 -> m10@f0105 | trans=  11.46 cm | rot=  4.79 deg | root_static_dist=5.71 m | target_static_dist=3.64 m
-m07@f0080 -> m11@f0130 | trans=  12.84 cm | rot=  4.84 deg | root_static_dist=5.71 m | target_static_dist=2.33 m
-m07@f0080 -> m13@f0128 | trans=  13.77 cm | rot=  4.97 deg | root_static_dist=5.71 m | target_static_dist=2.26 m
-m03@f0062 -> m13@f0128 | trans=  20.15 cm | rot=  1.50 deg | root_static_dist=4.42 m | target_static_dist=2.26 m
-m01@f0032 -> m12@f0118 | trans=  22.67 cm | rot=  3.80 deg | root_static_dist=1.39 m | target_static_dist=2.86 m
-m08@f0091 -> m12@f0118 | trans=  22.77 cm | rot=  4.47 deg | root_static_dist=6.06 m | target_static_dist=2.86 m
-m03@f0062 -> m12@f0118 | trans=  22.77 cm | rot=  1.67 deg | root_static_dist=4.42 m | target_static_dist=2.86 m
-m01@f0032 -> m13@f0128 | trans=  23.17 cm | rot=  3.73 deg | root_static_dist=1.39 m | target_static_dist=2.26 m
-m08@f0091 -> m10@f0105 | trans=  23.36 cm | rot=  5.11 deg | root_static_dist=6.06 m | target_static_dist=3.64 m
+m07@f0080 -> m12@f0111 | trans=   6.66 cm | rot=  3.67 deg | root_static_dist=5.71 m | target_static_dist=2.86 m
+m07@f0080 -> m10@f0105 | trans=   9.56 cm | rot=  4.58 deg | root_static_dist=5.71 m | target_static_dist=3.64 m
+m07@f0080 -> m11@f0136 | trans=  11.20 cm | rot=  4.83 deg | root_static_dist=5.71 m | target_static_dist=2.33 m
+m01@f0032 -> m13@f0135 | trans=  12.82 cm | rot=  2.87 deg | root_static_dist=1.39 m | target_static_dist=2.26 m
+m07@f0080 -> m13@f0135 | trans=  13.36 cm | rot=  5.46 deg | root_static_dist=5.71 m | target_static_dist=2.26 m
+m01@f0032 -> m11@f0136 | trans=  14.85 cm | rot=  2.75 deg | root_static_dist=1.39 m | target_static_dist=2.33 m
+m01@f0032 -> m12@f0111 | trans=  17.60 cm | rot=  3.36 deg | root_static_dist=1.39 m | target_static_dist=2.86 m
+m03@f0063 -> m13@f0135 | trans=  19.07 cm | rot=  1.43 deg | root_static_dist=4.42 m | target_static_dist=2.26 m
+m01@f0032 -> m10@f0105 | trans=  21.38 cm | rot=  2.94 deg | root_static_dist=1.39 m | target_static_dist=3.64 m
+m08@f0092 -> m12@f0111 | trans=  21.96 cm | rot=  4.66 deg | root_static_dist=6.06 m | target_static_dist=2.86 m
 

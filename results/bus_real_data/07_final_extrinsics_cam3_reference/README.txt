@@ -1,39 +1,23 @@
 Final extrinsics summary, cam_edge_3 reference
 ================================================
 
-Reference camera:
+Main calibration root:
   cam_edge_3
 
-This folder summarizes the current calibrated camera rig.
+Pipeline:
+  1. cam_edge_3 -> cam_edge_1 via direct static ArUco multi-marker aggregation.
+  2. cam_edge_3 -> cam_edge_0 via moving-camera relay multichain + COLMAP motion + ArUco metric scale.
+  3. cam_edge_3 -> cam_edge_5 via moving-camera relay multichain + COLMAP motion + ArUco metric scale.
 
-Files:
-  final_extrinsics_summary.csv
-    Human-readable summary table with selected estimates and errors.
+Main no-GT results:
+  cam_edge_1: 12.597 cm, 1.862 deg via direct_static_aruco_multimarker_weighted_mad_inliers
+  cam_edge_0: 8.431 cm, 2.145 deg via moving_relay_multichain_colmap_motion_aruco_metric_scale
+  cam_edge_5: 6.373 cm, 2.802 deg via moving_relay_multichain_colmap_motion_aruco_metric_scale
 
-  final_extrinsics_cam3_reference.json
-    Full 4x4 transforms, translations, Euler angles and quaternions.
+Multichain rule:
+  All valid marker/frame combinations are evaluated.
+  Outliers are removed without GT using median+3*MAD consistency filtering.
+  Final relay estimate is the weighted mean of inlier transforms.
 
-Included estimates:
-  1. cam_edge_3 -> cam_edge_1
-     Method: direct static ArUco
-     Role: direct-static baseline with shared marker.
-
-  2. cam_edge_3 -> cam_edge_0
-     Method: moving-camera relay with COLMAP motion and ArUco metric scale.
-     Role: real-life-near relay estimate.
-
-  3. cam_edge_3 -> cam_edge_5
-     Method: moving-camera relay with COLMAP motion and ArUco metric scale.
-     Role: real-life-near relay estimate.
-
-  4. GT_motion relay variants
-     Role: oracle/sanity baselines only.
-     Not real-life deployable.
-
-Important:
-  Ground truth is used only for evaluation errors.
-  The COLMAP relay estimates use no-GT metric scale from known 0.17 m ArUco markers.
-
-Generated from:
-  run/bus_real_data/13_eval_moving_relay_chains.py
-  results/bus_real_data/06_moving_relay_chain_eval/relay_chain_results.csv
+Marker14:
+  Marker14 export is GT/evaluation-only and does not replace the cam_edge_3-rooted pipeline.
