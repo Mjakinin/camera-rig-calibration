@@ -14,3 +14,8 @@
 *.ply -text
 *.bag -text
 *.mcap -text
+src/calib_lab/bus_real_data/models/beintelli_bus/meshes/obj/beintelli_erklarbus.obj -text
+src/calib_lab/bus_real_data/models/beintelli_bus/meshes/dae/beintelli_erklarbus.dae -text
+src/calib_lab/bus_real_data/models/beintelli_bus/meshes/obj/beintelli_erklarbus.stl -text
+src/calib_lab/bus_real_data/models/beintelli_bus/meshes/beintelli_erklarbus.glb -text
+src/calib_lab/bus_real_data/models/beintelli_bus/meshes/gltf/scene.bin -text
