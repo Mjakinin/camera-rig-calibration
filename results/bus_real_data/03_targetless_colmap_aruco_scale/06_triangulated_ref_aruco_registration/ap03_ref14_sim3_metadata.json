@@ -1,42 +1,95 @@
 {
-  "scale_colmap_to_metric": 0.7785181831254274,
-  "R_ref_col": [
-    [
-      0.25749280865982704,
-      0.4766886030614125,
-      -0.840514978569587
-    ],
-    [
-      0.9630094326427301,
-      -0.198106751787565,
-      0.18266512403112817
-    ],
-    [
-      -0.07943730943077752,
-      -0.8564588084709853,
-      -0.5100666851136816
-    ]
-  ],
-  "t_ref_col": [
-    0.3340937901047125,
-    -0.5032952623991401,
-    1.8445344574511842
-  ],
-  "stage": "06b_triangulate_ref14_corners",
+  "stage": "09_make_ap03_multi_aruco_final",
+  "registration_mode": "multi_aruco_known_marker_layout",
   "best_colmap_model": "0",
-  "reference_marker_id": 14,
+  "reference_frame": "aruco_marker_14",
   "marker_length_m": 0.17,
+  "min_area_px2": 1000.0,
   "reproj_thresh_px": 5.0,
   "ransac_iters": 1000,
   "min_inliers": 4,
-  "corner_fit_errors_cm": [
-    0.08042517676987604,
-    0.09455197349246702,
-    0.055231381145431836,
-    0.02313549680763453
+  "max_fit_error_cm": 20.0,
+  "requested_marker_ids": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9,
+    10,
+    11,
+    12,
+    13,
+    14
   ],
-  "corner_fit_mean_error_cm": 0.06333600705385235,
-  "corner_fit_median_error_cm": 0.06782827895765393,
-  "corner_triangulation_mean_reproj_px": 0.629429190182028,
-  "corner_triangulation_median_reproj_px": 0.5648267996218003
+  "detected_marker_ids": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9,
+    10,
+    11,
+    12,
+    13,
+    14
+  ],
+  "corner_observation_count": 1112,
+  "unique_anchor_images": 157,
+  "triangulated_corner_count": 60,
+  "used_corner_count": 60,
+  "used_marker_ids": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9,
+    10,
+    11,
+    12,
+    13,
+    14
+  ],
+  "scale_colmap_to_metric": 0.7706228599066489,
+  "R_ref_col": [
+    [
+      0.2620546634938957,
+      0.47408756603630076,
+      -0.8405761911158783
+    ],
+    [
+      0.9620047569137231,
+      -0.19750414407609643,
+      0.18851779955255515
+    ],
+    [
+      -0.07664333641269672,
+      -0.8580402629262481,
+      -0.5078313757350812
+    ]
+  ],
+  "t_ref_col": [
+    0.332042967423708,
+    -0.5051818362933629,
+    1.8220464629185487
+  ],
+  "corner_fit_mean_error_cm": 0.7133080464380722,
+  "corner_fit_median_error_cm": 0.6901377471804669,
+  "corner_fit_max_error_cm": 1.4525898221958107,
+  "corner_triangulation_mean_reproj_px": 0.5978871169621554,
+  "corner_triangulation_median_reproj_px": 0.5055852024532914
 }
