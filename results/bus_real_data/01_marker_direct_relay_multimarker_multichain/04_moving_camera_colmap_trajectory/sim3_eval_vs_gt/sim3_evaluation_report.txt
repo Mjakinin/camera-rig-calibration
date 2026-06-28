@@ -12,14 +12,14 @@ Total GT frames: 204
 COLMAP registered frames: 204
 Common evaluated frames: 204
 
-Scale: 0.745732090224
+Scale: 0.339765667547
 
 Position errors after Sim(3) alignment:
-RMSE_m:   0.636698
-Mean_m:   0.257950
-Median_m: 0.190120
-Min_m:    0.029389
-Max_m:    6.120610
+RMSE_m:   2.449476
+Mean_m:   2.113665
+Median_m: 1.695119
+Min_m:    0.500554
+Max_m:    5.717992
 
 CSV: results/bus_real_data/01_marker_direct_relay_multimarker_multichain/04_moving_camera_colmap_trajectory/sim3_eval_vs_gt/sim3_aligned_trajectory_errors.csv
 Transform: results/bus_real_data/01_marker_direct_relay_multimarker_multichain/04_moving_camera_colmap_trajectory/sim3_eval_vs_gt/sim3_transform.txt

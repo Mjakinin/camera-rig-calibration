@@ -1,26 +1,22 @@
-AP01 FINAL RESULT — Marker Direct Relay / Multichain
-=====================================================
-Summary:
-AP01 real-life method output: estimated camera map in local Ref14 frame
-cam        | est_ref14_xyz           | est_dist_to_ref14_m
----------- | ----------------------- | -------------------
-cam_edge_0 | (0.561, -1.785, 2.089)  | 2.804              
-cam_edge_1 | (-4.097, 0.467, 2.111)  | 4.632              
-cam_edge_3 | (-3.281, -1.545, 2.066) | 4.174              
-cam_edge_5 | (5.888, 0.161, 2.287)   | 6.319              
+AP01 FINAL RESULT — SOURCE-GATED BASELINE
+=========================================
 
-Evaluation-only: comparison against GT camera map in Ref14 frame
-cam        | cam_gt_vs_est_cm | rot_deg | gt_ref14_xyz            | gt_dist_to_ref14_m | dist_err_cm
----------- | ---------------- | ------- | ----------------------- | ------------------ | -----------
-cam_edge_0 | 5.694            | 1.022   | (0.588, -1.735, 2.087)  | 2.777              | 2.747      
-cam_edge_1 | 12.483           | 1.460   | (-3.974, 0.475, 2.132)  | 4.535              | 9.775      
-cam_edge_3 | 5.787            | 1.994   | (-3.227, -1.563, 2.054) | 4.132              | 4.153      
-cam_edge_5 | 24.112           | 3.535   | (5.859, 0.348, 2.139)   | 6.247              | 7.167      
+Baseline input: 1280x720_baseline
+Status: OK
+Mean translation error [cm]: 9.663
+Mean rotation error [deg]: 6.941
 
-Method per camera:
-cam        | method                                                  
----------- | --------------------------------------------------------
-cam_edge_0 | moving_relay_multichain_colmap_motion_aruco_metric_scale
-cam_edge_1 | direct_static_aruco_multimarker_weighted_mad_inliers    
-cam_edge_3 | root_camera_chained_from_ref14_anchor                   
-cam_edge_5 | moving_relay_multichain_colmap_motion_aruco_metric_scale
+Source policy:
+relative cam3-local camera-map; evaluation-only SE(3) alignment to GT camera map; no scale; no absolute-world-pose claim
+
+Note:
+This replaces legacy AP01 Ref14/cam3-anchor global output with the accepted relative camera-map SE(3) evaluation.
+
+Per-camera:
+- cam_edge_0: 6.592 cm / 6.195 deg
+- cam_edge_1: 17.556 cm / 6.876 deg
+- cam_edge_3: 12.52 cm / 8.093 deg
+- cam_edge_5: 1.985 cm / 6.602 deg
+
+Source clean comparison TXT: results/bus_real_data/ablation/moving_cam/res/final_results/MOVING_CAM_RES_CLEAN_FINAL_COMPARISON.txt
+CSV: results/bus_real_data/99_FINAL_RESULTS_FOR_REPORT/AP01/AP01_FINAL_RESULT.csv

@@ -5,31 +5,30 @@ Scale source: known ArUco marker side length, not Gazebo GT.
 Known marker side length [m]: 0.170
 
 COLMAP registered poses loaded: 204
-Markers with usable observations: 15
-Raw scale pairs: 1284
-Kept scale pairs after robust MAD trim: 1126
+Markers with usable observations: 14
+Raw scale pairs: 1223
+Kept scale pairs after robust MAD trim: 909
 
-Metric COLMAP scale: 0.762204352957
-Kept mean: 0.764275787231
-Kept std: 0.0204117154998
-Raw median: 0.763768020408
-Raw MAD: 0.0127617527041
+Metric COLMAP scale: 0.461116587557
+Kept mean: 0.46219183813
+Kept std: 0.0208382528335
+Raw median: 0.456859293767
+Raw MAD: 0.0173170601064
 
 Per-marker kept scale medians:
-  marker 00: n=  67, median=0.764510858262, mean=0.769125812736, std=0.0273334325996
-  marker 01: n= 248, median=0.762289522106, mean=0.761885649166, std=0.0142514083719
-  marker 02: n=  19, median=0.764521015357, mean=0.766197241427, std=0.0281098209902
-  marker 03: n=  46, median=0.768698618973, mean=0.764427644431, std=0.0302496136588
-  marker 04: n=  15, median=0.754417619428, mean=0.756989159526, std=0.020330924808
-  marker 05: n=   9, median=0.782361562067, mean=0.783299078216, std=0.0109751255101
-  marker 06: n=   9, median=0.73602176752, mean=0.745781682847, std=0.028429765223
-  marker 07: n=  24, median=0.77769643395, mean=0.773838011478, std=0.0241728610149
-  marker 08: n=  55, median=0.774429739069, mean=0.772924037382, std=0.0245337409123
-  marker 09: n=  64, median=0.782520302974, mean=0.779116950238, std=0.0245310476149
-  marker 10: n= 133, median=0.770477029807, mean=0.771791272106, std=0.0181763425632
-  marker 11: n= 105, median=0.756735533964, mean=0.759217911768, std=0.00811506254279
-  marker 12: n= 293, median=0.756868927272, mean=0.756519673857, std=0.0164869916728
-  marker 14: n=  39, median=0.774699862949, mean=0.776530230517, std=0.0206451784787
+  marker 00: n=  92, median=0.456617182628, mean=0.462535548732, std=0.0231904562207
+  marker 01: n= 259, median=0.454898501685, mean=0.454853448441, std=0.00683096154694
+  marker 02: n=  24, median=0.445392038858, mean=0.449877675459, std=0.0322435344432
+  marker 03: n=  26, median=0.435180708656, mean=0.442007270147, std=0.0292300730867
+  marker 04: n=  15, median=0.450598446672, mean=0.45197138717, std=0.0124039457504
+  marker 05: n=   9, median=0.468506961648, mean=0.468214416188, std=0.00731864725881
+  marker 06: n=  10, median=0.441098764706, mean=0.443407608547, std=0.0201825029192
+  marker 07: n=  28, median=0.466533724314, mean=0.469982175168, std=0.0212567758173
+  marker 08: n=  62, median=0.464060890053, mean=0.464114732045, std=0.0202032061726
+  marker 09: n=  70, median=0.469982084983, mean=0.465969934775, std=0.0210421918636
+  marker 10: n= 140, median=0.474813239955, mean=0.475319556816, std=0.0177870992532
+  marker 11: n=  45, median=0.462709534814, mean=0.461975288715, std=0.0312679138057
+  marker 12: n= 129, median=0.467013855354, mean=0.466427144842, std=0.0213680737105
 
 Wrote: results/bus_real_data/01_marker_direct_relay_multimarker_multichain/04_moving_camera_colmap_trajectory/aruco_metric_scale/metric_scale.txt
 Wrote: results/bus_real_data/01_marker_direct_relay_multimarker_multichain/04_moving_camera_colmap_trajectory/aruco_metric_scale/scale_pairs_all.csv

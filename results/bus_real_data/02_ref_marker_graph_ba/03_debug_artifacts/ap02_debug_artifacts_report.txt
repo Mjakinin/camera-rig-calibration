@@ -1,8 +1,8 @@
 AP02 debug artifact report
 ==========================
 
-Input observations: 327
-Observers: 164
+Input observations: 310
+Observers: 163
 Markers: 15
 
 Generated:

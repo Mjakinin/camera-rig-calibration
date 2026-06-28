@@ -4,12 +4,12 @@ AP02 reference-marker pose graph initialization
 Mode: with_moving
 Reference marker id: 14
 
-Raw observations in mode: 327
-Best observer-marker observations: 327
-Used initialization edges: 178
+Raw observations in mode: 310
+Best observer-marker observations: 310
+Used initialization edges: 177
 
 Initialized static cameras: 4 / 4
-Initialized moving frames: 160 / 160
+Initialized moving frames: 159 / 159
 Initialized markers: 15 / 15
 
 Initialized static cameras: ['cam_edge_0', 'cam_edge_1', 'cam_edge_3', 'cam_edge_5']

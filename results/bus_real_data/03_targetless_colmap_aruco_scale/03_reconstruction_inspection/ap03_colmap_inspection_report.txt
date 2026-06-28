@@ -14,16 +14,16 @@ Input dataset:
 Number of COLMAP models: 1
 
 Models:
-- model 0: 208 images, 4/4 static cameras, 204 moving frames, 9378 3D points
+- model 0: 180 images, 4/4 static cameras, 176 moving frames, 7696 3D points
   static registered: static_cam_edge_0.png;static_cam_edge_1.png;static_cam_edge_3.png;static_cam_edge_5.png
   static missing: none
 
 Best model by static-camera coverage:
 - model: 0
-- registered images: 208
+- registered images: 180
 - registered static cameras: 4/4
-- registered moving frames: 204
-- 3D points: 9378
+- registered moving frames: 176
+- 3D points: 7696
 
 Interpretation:
 - COLMAP registered all static cameras.
