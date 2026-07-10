@@ -287,10 +287,17 @@
       <pose>4.050000 0.730000 1.270000 -1.57079633 0.00000000 1.57079633</pose>
     </include>
 
+
+    <include>
+      <uri>model://a4_aruco_marker_014</uri>
+      <name>aruco_ref_floor_14</name>
+      <pose>0.000000 0.500000 0.400000 -1.57079633 0.00000000 0.00000000</pose>
+    </include>
+
   
     <model name="moving_calib_camera">
       <static>true</static>
-      <pose>-4.5 0 2.2 0 0.3 0</pose>
+      <pose>0.000000 0.000000 1.600000 0.000000 0.000000 0.000000</pose>
 
       <link name="moving_calib_camera_link">
         <visual name="moving_calib_camera_visual">
@@ -325,15 +332,6 @@
         </sensor>
       </link>
     </model>
-
-  
-    <!-- Central ArUco reference marker for marker-reference calibration. -->
-    <!-- Central ArUco reference marker for BA / marker-reference calibration. -->
-    <include>
-      <name>aruco_ref_floor_14</name>
-      <uri>model://a4_aruco_marker_014</uri>
-      <pose>0 0.5 0.4 -1.570796327 0 0</pose>
-    </include>
 
   </world>
 </sdf>
