@@ -5,10 +5,10 @@ Dataset: results/bus_real_data/ablation/moving_cam/motion_blur/moving_blur_k41_e
 Dictionary: DICT_4X4_50
 Marker length [m]: 0.17
 
-Static observations: 24
-Moving observations: 5
-Total observations: 29
-PnP success: 29 / 29
+Static observations: 25
+Moving observations: 0
+Total observations: 25
+PnP success: 25 / 25
 
 Output files:
 - results/bus_real_data/ablation/moving_cam/motion_blur/moving_blur_k41_extreme/aruco_observations/shared_static_aruco_observations.csv

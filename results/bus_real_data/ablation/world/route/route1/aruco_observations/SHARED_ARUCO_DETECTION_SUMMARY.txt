@@ -6,9 +6,9 @@ Dictionary: DICT_4X4_50
 Marker length [m]: 0.17
 
 Static observations: 25
-Moving observations: 820
-Total observations: 845
-PnP success: 845 / 845
+Moving observations: 822
+Total observations: 847
+PnP success: 847 / 847
 
 Output files:
 - results/bus_real_data/ablation/world/route/route1/aruco_observations/shared_static_aruco_observations.csv

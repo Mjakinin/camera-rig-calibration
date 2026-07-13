@@ -5,10 +5,10 @@ Dataset: results/bus_real_data/ablation/moving_cam/res/moving_res_320x180_low/ra
 Dictionary: DICT_4X4_50
 Marker length [m]: 0.17
 
-Static observations: 24
-Moving observations: 327
-Total observations: 351
-PnP success: 351 / 351
+Static observations: 25
+Moving observations: 302
+Total observations: 327
+PnP success: 327 / 327
 
 Output files:
 - results/bus_real_data/ablation/moving_cam/res/moving_res_320x180_low/aruco_observations/shared_static_aruco_observations.csv

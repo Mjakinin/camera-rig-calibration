@@ -6,35 +6,35 @@ BASELINE PRIMARY
 - status: OK_FULL
 - cameras: 4/4
 - pairs: 6/6
-- mean translation: 12.99 cm
-- mean rotation: 2.11 deg
+- mean translation: 27.10 cm
+- mean rotation: 1.86 deg
 
 BASELINE OPTIONAL SECONDARY
 ----------------------------------------------------------------------------------------------------------------
 - status: OK_FULL
-- mean translation: 7.93 cm
-- mean rotation: 1.31 deg
+- mean translation: 15.53 cm
+- mean rotation: 1.17 deg
 
 ABLATIONS
 ----------------------------------------------------------------------------------------------------------------
 Group                   Parameter             Status                     Cams   Pairs      Mean t      Mean r
 -------------------------------------------------------------------------------------------------------------
-moving_cam/fov          40 deg                PARTIAL_3_OF_4              3/4     3/6     9.61 cm    1.96 deg
-moving_cam/fov          69 deg baseline       OK                          4/4     6/6    12.39 cm    2.11 deg
-moving_cam/fov          100 deg               OK                          4/4     6/6    13.44 cm    2.22 deg
-moving_cam/fov          140 deg               OK                          4/4     6/6    15.43 cm    2.63 deg
-moving_cam/motion_blur  kernel 0 baseline     OK                          4/4     6/6    12.76 cm    2.18 deg
-moving_cam/motion_blur  kernel 9              OK                          4/4     6/6    16.59 cm    2.64 deg
-moving_cam/motion_blur  kernel 21             PARTIAL_3_OF_4              3/4     3/6    53.36 cm    3.43 deg
-moving_cam/motion_blur  kernel 41             PARTIAL_2_OF_4              2/4     1/6     6.69 cm    1.86 deg
-moving_cam/res          160x90                PARTIAL_2_OF_4              2/4     1/6     6.69 cm    1.86 deg
-moving_cam/res          320x180               OK                          4/4     6/6   151.61 cm   13.54 deg
-moving_cam/res          1280x720 baseline     OK                          4/4     6/6    12.24 cm    2.13 deg
-moving_cam/res          2560x1440             OK                          4/4     6/6    12.40 cm    2.10 deg
-world/lighting          dark extreme          OK_FULL                     4/4     6/6    18.01 cm    2.31 deg
-world/lighting          low                   OK_FULL                     4/4     6/6    13.43 cm    2.09 deg
-world/lighting          normal baseline       OK_FULL                     4/4     6/6    12.86 cm    2.06 deg
-world/lighting          bright                OK_FULL                     4/4     6/6    12.84 cm    2.09 deg
+moving_cam/fov          40 deg                OK_FULL                     4/4     6/6   155.64 cm   18.94 deg
+moving_cam/fov          69 deg baseline       OK_FULL                     4/4     6/6    27.50 cm    1.92 deg
+moving_cam/fov          100 deg               OK_FULL                     4/4     6/6    40.72 cm    3.80 deg
+moving_cam/fov          140 deg               OK_FULL                     4/4     6/6    38.06 cm    3.81 deg
+moving_cam/motion_blur  kernel 0 baseline     OK_FULL                     4/4     6/6    27.50 cm    1.92 deg
+moving_cam/motion_blur  kernel 9              OK_FULL                     4/4     6/6    37.91 cm    3.77 deg
+moving_cam/motion_blur  kernel 21             PARTIAL_3_OF_4              3/4     3/6   515.90 cm   40.11 deg
+moving_cam/motion_blur  kernel 41             FAILED_NO_PAIR              0/4     0/6        - cm       - deg
+moving_cam/res          160x90                PARTIAL_2_OF_4              2/4     1/6     9.91 cm    0.31 deg
+moving_cam/res          320x180               PARTIAL_2_OF_4              2/4     1/6     9.91 cm    0.31 deg
+moving_cam/res          1280x720 baseline     OK_FULL                     4/4     6/6    27.50 cm    1.92 deg
+moving_cam/res          2560x1440             OK_FULL                     4/4     6/6    29.92 cm    2.09 deg
+world/lighting          dark extreme          OK_FULL                     4/4     6/6    38.84 cm    3.06 deg
+world/lighting          low                   OK_FULL                     4/4     6/6    20.33 cm    3.03 deg
+world/lighting          normal baseline       OK_FULL                     4/4     6/6    20.07 cm    2.98 deg
+world/lighting          bright                OK_FULL                     4/4     6/6    19.06 cm    2.86 deg
 
 Detailed primary values:
 - details/primary/
