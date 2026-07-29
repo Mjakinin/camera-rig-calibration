@@ -4,12 +4,12 @@ AP02 deterministic pose graph initialization
 Mode: with_moving
 Reference marker id: 7
 
-Raw observations in mode: 512
-Observer-marker initialization edges: 512
-Used initialization edges: 193
+Raw observations in mode: 407
+Observer-marker initialization edges: 407
+Used initialization edges: 132
 
 Initialized static cameras: 4 / 4
-Initialized moving frames: 170 / 170
+Initialized moving frames: 109 / 109
 Initialized markers: 20 / 20
 
 Initialized static cameras: ['cam_edge_0', 'cam_edge_1', 'cam_edge_3', 'cam_edge_5']
