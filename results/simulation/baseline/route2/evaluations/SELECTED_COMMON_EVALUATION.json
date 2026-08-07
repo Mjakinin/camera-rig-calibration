@@ -1,13 +1,12 @@
 {
-  "anchor_marker_id": 14,
+  "anchor_marker_id": 2,
   "success_for_every_method": true,
-  "evaluation_job_fingerprint": "7f68d9b3d59b40240d48b4ceb31fc3cfe0b2df4507179e0fc18d42c0288867c4",
-  "runtime_seconds": 96.23394900900166,
+  "evaluation_job_fingerprint": "80ff9cf2f2c50f3ff5e5ead6eaaffbf77ed954bc31f66efa47155c0019f056c0",
+  "runtime_seconds": 93.45494689299812,
   "method_statuses": {
-    "AP01__root_cam_edge_3": "OK",
-    "AP02__combined_nfev_60__ref_marker_7": "OK",
-    "AP02__combined_nfev_80__ref_marker_7": "OK",
-    "AP03_MULTI__multi_markers_0-1-2-3-4-5-6-7-8-9-10-11-12-13-14-16-17-18-19-20__single_marker_0": "OK"
+    "AP01__root_cam_edge_1": "OK",
+    "AP02__ap02_configured_defaults_nonbaseline": "OK",
+    "AP03_MULTI__ap03_configured_defaults_nonbaseline": "OK"
   },
-  "output": "/mnt/c/Users/maxim/Desktop/Application of Robotics and Autonomous Systems/camera-rig-calibration/workspace/temporary_runs/simulation_batch_20260729_182623__route2/results/evaluations/anchor_marker_14_a6b5a4d3"
+  "output": "/mnt/c/Users/maxim/Desktop/Application of Robotics and Autonomous Systems/camera-rig-calibration/workspace/temporary_runs/simulation_batch_20260807_210329__route2/results/evaluations/anchor_marker_2_54f7c4ba"
 }
