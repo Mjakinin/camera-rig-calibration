@@ -2,14 +2,10 @@ from __future__ import annotations
 
 import json
 import hashlib
-import os
 import re
-import signal
-import shutil
 import subprocess
 import sys
 import tempfile
-import time
 from dataclasses import dataclass, field
 from datetime import datetime
 from decimal import Decimal
@@ -24,7 +20,7 @@ from rich.panel import Panel
 from rich.table import Table
 
 from .components import register_builtin_components
-from .config import config_fingerprint, load_config, save_config
+from .config import config_fingerprint, load_config, save_user_config
 from .config.models import (
     ColmapSettings,
     DatasetCategory,
@@ -60,11 +56,8 @@ from .input.topics import McapTopic, list_mcap_topics
 from .input.video_geometry import probe_video_geometry
 from .intrinsics_profiles import (
     IntrinsicProfile,
-    delete_profile,
     discover_intrinsic_profiles,
     intrinsic_dimensions,
-    intrinsic_profile_references,
-    update_profile_alias,
 )
 from .inventory import (
     BASELINE_SIMULATION_PARAMETERS,
@@ -82,21 +75,15 @@ from .registry import (
     experiment_providers,
     input_adapters,
 )
-from .results import ResultEntry, index_results
 from .runtime import PipelineOrchestrator
 from .observation_quality import filter_observations
 from .observations import ResolvedSelections, resolve_selections
 from .queueing import SelectionReviewJob, save_batch
+# Compatibility hooks wrapped by the product policy stack. The concrete result
+# browser lives under ui/, but these names remain stable until the wrappers are
+# converted to explicit composition.
 from .publication import reconcile_existing_experiment
 from .visualization import launch_isolated_rviz
-from .storage import (
-    CleanupPlan,
-    build_dataset_cleanup_plan,
-    build_results_cleanup_plan,
-    build_temporary_cleanup_plan,
-    combine_cleanup_plans,
-    execute_cleanup,
-)
 
 
 @dataclass(frozen=True)
@@ -2973,17 +2960,28 @@ def _method_job_summary(job: MethodQueueJob) -> str:
         return str(value)
 
     if job.method_id == "ap01":
-        return (
-            f"matcher={job.colmap.matcher}, compute={job.colmap.compute_mode}, "
-            f"root={selection_text('root_camera', job.methods.ap01.root_camera)}, "
-            f"relay_top={job.methods.ap01.top_moving_per_marker}, "
-            f"scale_top={job.methods.ap01.scale_top_per_marker}, "
-            f"ArUco={job.markers.detection_mode}, "
-            f"{quality_text}"
+        value = job.methods.ap01
+        summary = (
+            f"baseline={value.method_contract}, "
+            f"strategy={_public_policy_name(value.advanced_strategy)}, "
+            f"root={selection_text('root_camera', value.root_camera)}, "
+            f"direct={value.direct_target_camera}, "
+            f"ArUco={job.markers.detection_mode}, {quality_text}"
         )
+        if value.advanced_strategy == "wizard_robustness_v1":
+            summary += (
+                f", matcher={job.colmap.matcher}, "
+                f"compute={job.colmap.compute_mode}, "
+                f"relay_top={value.top_moving_per_marker}, "
+                f"scale_top={value.scale_top_per_marker}"
+            )
+        return summary
     if job.method_id == "ap02":
         value = job.methods.ap02
         return (
+            f"baseline={value.method_contract}, "
+            f"frames={_public_policy_name(value.frame_selection_strategy)}, "
+            f"init={_public_policy_name(value.initialization_strategy)}, "
             f"nfev={value.max_nfev_static}/{value.max_nfev_moving}, "
             f"loss={value.ba_robust_loss}@{value.ba_robust_loss_scale_px:g}px, "
             f"ref_mode={value.reference_marker_selection_mode}, "
@@ -2996,13 +2994,21 @@ def _method_job_summary(job: MethodQueueJob) -> str:
     if job.method_id == "ap03":
         single = job.methods.ap03.single
         multi = job.methods.ap03.multi
-        return (
+        summary = (
+            f"baseline={job.methods.ap03.method_contract}, "
+            f"features={_public_policy_name(job.methods.ap03.feature_limit_policy)}, "
+            f"scale_input={_public_policy_name(job.methods.ap03.scale_input_policy)}, "
             f"single={selection_text('single_marker', single.scale_marker_id)}, "
             f"multi={selection_text('multi_markers', multi.marker_ids)}, "
             f"matcher={job.colmap.matcher}, ArUco={job.markers.detection_mode}; "
-            f"scale_top={job.methods.ap03.scale.maximum_observations_per_marker}, "
             f"{quality_text}; one COLMAP, multi primary"
         )
+        if job.methods.ap03.scale_input_policy == "wizard_filtered_observations_v1":
+            summary += (
+                ", scale_top="
+                f"{job.methods.ap03.scale.maximum_observations_per_marker}"
+            )
+        return summary
     payload = job.methods.extensions.get(job.method_id, {})
     return (
         "options="
@@ -3620,185 +3626,16 @@ def _setting_rows(
     job: MethodQueueJob,
     groups: set[str] | frozenset[str] | None = None,
 ) -> list[tuple[str, str, str, object, object, str]]:
-    defaults = _new_method_job(job.method_id, prompt_for_single_marker=False)
-    accepted = (
-        "all detected IDs"
-        if job.markers.accepted_ids == "all_detected"
-        else ",".join(map(str, job.markers.accepted_ids))
+    # Keep this public compatibility hook in the facade: product policies wrap
+    # it, while the declarative row construction lives in a focused UI module.
+    from .ui.method_settings import build_setting_rows
+
+    return build_setting_rows(
+        job,
+        groups,
+        defaults_factory=_new_method_job,
+        selection_value=_selection_value,
     )
-    method_quality = getattr(
-        getattr(job.methods, job.method_id, None),
-        "observation_quality",
-        None,
-    )
-
-    def effective_override_value(field_name: str) -> object:
-        value = (
-            getattr(method_quality, field_name)
-            if method_quality is not None
-            else None
-        )
-        return (
-            getattr(job.observation_quality, field_name)
-            if value is None
-            else value
-        )
-
-    def default_quality_value(field_name: str) -> object:
-        return getattr(defaults.observation_quality, field_name)
-
-    evaluation_anchor_current = (
-        "manual after preflight"
-        if job.evaluation.anchor_selection_mode == "review_once"
-        else (
-            f"marker {job.evaluation.anchor_marker_id}"
-            if isinstance(job.evaluation.anchor_marker_id, int)
-            else "auto"
-        )
-    )
-    rows: list[tuple[str, str, str, object, object, str]] = [
-        ("evaluation_enabled", "COMMON EVALUATION", "Common evaluation enabled", job.evaluation.enabled, defaults.evaluation.enabled, "Disable only when no repeat-supported common marker can be frozen; calibration results remain available without cross-method RMSE."),
-        ("evaluation_anchor", "COMMON EVALUATION", "Common evaluation and export anchor", evaluation_anchor_current, "auto", "Auto freezes the strongest compatible marker. Manual lists every detected ID once after preflight, including warned candidates."),
-        ("evaluation_reprojection", "COMMON EVALUATION", "Evaluation reprojection threshold [px]", job.evaluation.reprojection_threshold_px, defaults.evaluation.reprojection_threshold_px, "Smaller requires tighter common post-hoc triangulation support."),
-        ("evaluation_inliers", "COMMON EVALUATION", "Evaluation minimum inliers", job.evaluation.minimum_inliers, defaults.evaluation.minimum_inliers, "Higher requires more common-support observations."),
-        ("evaluation_ransac", "COMMON EVALUATION", "Evaluation RANSAC iterations", job.evaluation.ransac_iterations, defaults.evaluation.ransac_iterations, "Higher tests more hypotheses and increases evaluation runtime."),
-        ("evaluation_angle", "COMMON EVALUATION", "Minimum triangulation angle [deg]", job.evaluation.minimum_triangulation_angle_deg, defaults.evaluation.minimum_triangulation_angle_deg, "Larger rejects weak-baseline triangulation geometry."),
-        ("evaluation_max_observations", "COMMON EVALUATION", "Maximum moving observations per marker", job.evaluation.maximum_moving_observations_per_marker, defaults.evaluation.maximum_moving_observations_per_marker, "Caps deterministic evaluation work per marker."),
-        ("detection_mode", "QUEUE-WIDE ARUCO", "Detection mode", job.markers.detection_mode, defaults.markers.detection_mode, "One versioned detector mode is shared by every method in this queue."),
-        ("accepted_ids", "QUEUE-WIDE ARUCO", "Accepted marker IDs", accepted, "all detected IDs", "Use all detections or a comma-separated ID list."),
-        ("dictionary", "QUEUE-WIDE ARUCO", "ArUco dictionary", job.markers.dictionary, defaults.markers.dictionary, "Must match the printed marker family."),
-        ("marker_length", "QUEUE-WIDE ARUCO", "Marker edge length [m]", job.markers.length_m, defaults.markers.length_m, "Positive physical size used for metric scale."),
-        ("quality_reprojection", "OBSERVATION QUALITY BASELINE", "Global maximum PnP reprojection RMSE [px]", job.observation_quality.maximum_pnp_reprojection_error_px, 25.0, "PnP quality only; smaller rejects observations before any method runs."),
-        ("quality_area", "OBSERVATION QUALITY BASELINE", "Global minimum marker area ratio", job.observation_quality.minimum_marker_area_ratio, 0.000008, "Marker pixels divided by image pixels; larger rejects small/distant detections independently of resolution."),
-        ("quality_positive_depth", "OBSERVATION QUALITY BASELINE", "Global require positive marker depth", job.observation_quality.require_positive_depth, True, "Rejects PnP poses behind the camera; disable only for a documented diagnostic."),
-        ("quality_distance", "OBSERVATION QUALITY BASELINE", "Global maximum marker distance [m]", job.observation_quality.maximum_marker_distance_m, "disabled", "Smaller retains only near PnP observations; disabled applies no distance cap."),
-        ("quality_override_reprojection", "OBSERVATION QUALITY OVERRIDE", "Method maximum PnP reprojection RMSE [px]", effective_override_value("maximum_pnp_reprojection_error_px"), default_quality_value("maximum_pnp_reprojection_error_px"), "An unset method override internally uses the queue baseline; an explicit value affects only this method row."),
-        ("quality_override_area", "OBSERVATION QUALITY OVERRIDE", "Method minimum marker area ratio", effective_override_value("minimum_marker_area_ratio"), default_quality_value("minimum_marker_area_ratio"), "An unset method override internally uses the queue baseline; larger values reject smaller marker detections."),
-        ("quality_override_positive_depth", "OBSERVATION QUALITY OVERRIDE", "Method require positive marker depth", effective_override_value("require_positive_depth"), default_quality_value("require_positive_depth"), "An unset method override internally uses the queue baseline; explicit yes/no affects only this method."),
-        ("quality_override_distance", "OBSERVATION QUALITY OVERRIDE", "Method maximum marker distance [m]", effective_override_value("maximum_marker_distance_m"), default_quality_value("maximum_marker_distance_m"), "An unset method override internally uses the queue baseline; disabled explicitly removes the distance cap."),
-    ]
-    if method_quality is None:
-        rows = [
-            row
-            for row in rows
-            if row[1] != "OBSERVATION QUALITY OVERRIDE"
-        ]
-    def guided_current(key: str, value: object) -> object:
-        contextual = [
-            _selection_value(methods, key)
-            for methods in job.context_methods.values()
-        ]
-        values = {
-            json.dumps(item, sort_keys=True)
-            for item in contextual
-        }
-        review_pending = (
-            job.selection.mode == "review_once"
-            or any(
-                selection.mode == "review_once"
-                for selection in job.context_selections.values()
-            )
-        )
-        if review_pending:
-            return "manual after preflight"
-        if len(values) > 1:
-            return "manual per experiment"
-        if contextual:
-            return contextual[0]
-        return value
-
-    if job.method_id == "ap01":
-        value, base = job.methods.ap01, defaults.methods.ap01
-        rows.extend([
-            ("root_camera", "METHOD-SPECIFIC SETTINGS", "Root camera", guided_current("root_camera", value.root_camera), base.root_camera, "Coordinate origin; auto is resolved from filtered graph coverage."),
-            ("ap01_top_moving", "METHOD-SPECIFIC SETTINGS", "Relay observations per marker", value.top_moving_per_marker, base.top_moving_per_marker, "Quality-ranked moving observations kept per marker; null keeps all."),
-            ("ap01_scale_top", "METHOD-SPECIFIC SETTINGS", "Scale observations per marker", value.scale_top_per_marker, base.scale_top_per_marker, "Quality-ranked observations kept before scale-pair construction; null keeps all."),
-            ("ap01_direct_markers", "METHOD-SPECIFIC SETTINGS", "Direct minimum independent inlier markers", value.direct_quality_gate.minimum_independent_markers, base.direct_quality_gate.minimum_independent_markers, "Higher requires more independent marker evidence; the baseline requires three marker IDs."),
-            ("ap01_direct_inlier_ratio", "METHOD-SPECIFIC SETTINGS", "Direct minimum inlier ratio", value.direct_quality_gate.minimum_inlier_ratio, base.direct_quality_gate.minimum_inlier_ratio, "Fraction in [0,1]; higher rejects less-consistent direct candidate sets."),
-            ("ap01_direct_translation", "METHOD-SPECIFIC SETTINGS", "Direct maximum translation dispersion [m]", value.direct_quality_gate.maximum_translation_dispersion_m, base.direct_quality_gate.maximum_translation_dispersion_m, "Lower requires tighter direct-pose consensus; baseline is 0.12 m."),
-            ("ap01_direct_rotation", "METHOD-SPECIFIC SETTINGS", "Direct maximum rotation dispersion [deg]", value.direct_quality_gate.maximum_rotation_dispersion_deg, base.direct_quality_gate.maximum_rotation_dispersion_deg, "Lower requires tighter direct orientation consensus; baseline is 4 degrees."),
-            ("ap01_relay_inlier_ratio", "METHOD-SPECIFIC SETTINGS", "Relay minimum inlier ratio", value.relay_quality_gate.minimum_inlier_ratio, base.relay_quality_gate.minimum_inlier_ratio, "Fraction in [0,1]; higher rejects less-consistent relay candidates."),
-            ("ap01_relay_translation", "METHOD-SPECIFIC SETTINGS", "Relay maximum translation dispersion [m]", value.relay_quality_gate.maximum_translation_dispersion_m, base.relay_quality_gate.maximum_translation_dispersion_m, "Lower requires tighter moving-COLMAP relay consensus; baseline is 0.30 m."),
-            ("ap01_relay_rotation", "METHOD-SPECIFIC SETTINGS", "Relay maximum rotation dispersion [deg]", value.relay_quality_gate.maximum_rotation_dispersion_deg, base.relay_quality_gate.maximum_rotation_dispersion_deg, "Lower requires tighter relay orientation consensus; baseline is 7 degrees."),
-            ("ap01_consistency_translation", "METHOD-SPECIFIC SETTINGS", "Direct/relay maximum translation disagreement [m]", value.direct_relay_consistency.maximum_translation_disagreement_m, base.direct_relay_consistency.maximum_translation_disagreement_m, "If both paths are stable, larger disagreement publishes Direct with a visible warning."),
-            ("ap01_consistency_rotation", "METHOD-SPECIFIC SETTINGS", "Direct/relay maximum rotation disagreement [deg]", value.direct_relay_consistency.maximum_rotation_disagreement_deg, base.direct_relay_consistency.maximum_rotation_disagreement_deg, "If both paths are stable, larger disagreement publishes Direct with a visible warning."),
-        ])
-    elif job.method_id == "ap02":
-        value, base = job.methods.ap02, defaults.methods.ap02
-        reference_current = (
-            "marker 14"
-            if value.reference_marker_selection_mode == "baseline"
-            else "manual after preflight"
-            if (
-                value.reference_marker_selection_mode == "manual"
-                and value.reference_marker_id == "auto"
-            )
-            else guided_current(
-                "ap02_reference", value.reference_marker_id
-            )
-        )
-        rows.extend([
-            ("ap02_reference_mode", "METHOD-SPECIFIC SETTINGS", "Reference-marker selection mode", value.reference_marker_selection_mode, base.reference_marker_selection_mode, "Baseline is simulation-only marker 14; auto uses the deterministic recommendation; manual pauses once after preflight; explicit is retained for compatible schema-v5 files."),
-            ("ap02_reference_display", "METHOD-SPECIFIC SETTINGS", "Resolved/reference marker", reference_current, "auto", "Read-only preview. Auto and manual choices are resolved from the detected marker inventory during preflight."),
-            ("ap02_reference_frames", "METHOD-SPECIFIC SETTINGS", "Reference-marker frame limit", value.reference_marker_maximum_frames, base.reference_marker_maximum_frames, "Quality-ranked reference-marker frames; null is unlimited."),
-            ("ap02_top_marker", "METHOD-SPECIFIC SETTINGS", "Top frames per marker", value.top_per_marker, base.top_per_marker, "Quality-ranked frames retained for each marker; null keeps all."),
-            ("ap02_top_pair", "METHOD-SPECIFIC SETTINGS", "Top frames per marker pair", value.top_per_marker_pair, base.top_per_marker_pair, "Prioritizes cross-marker bridge frames; null keeps all."),
-            ("ap02_total_frames", "METHOD-SPECIFIC SETTINGS", "Maximum total moving frames", value.maximum_total_frames, base.maximum_total_frames, "Hard cap; preflight rejects values below the graph-preserving minimum."),
-            ("max_nfev_static", "METHOD-SPECIFIC SETTINGS", "Static-only BA function evaluation limit", value.max_nfev_static, base.max_nfev_static, "Bundle-adjustment optimizer budget for the diagnostic static-only result."),
-            ("max_nfev_moving", "METHOD-SPECIFIC SETTINGS", "Combined static + moving BA function evaluation limit", value.max_nfev_moving, base.max_nfev_moving, "Bundle-adjustment optimizer budget for the primary combined result."),
-            ("ba_loss", "METHOD-SPECIFIC SETTINGS", "BA robust loss", value.ba_robust_loss, base.ba_robust_loss, "soft_l1 baseline; huber is piecewise robust; linear disables robustness."),
-            ("ba_loss_scale", "METHOD-SPECIFIC SETTINGS", "BA robust loss scale [px]", value.ba_robust_loss_scale_px, base.ba_robust_loss_scale_px, "Smaller downweights residuals earlier; typical tests: 1, 3, 5 px."),
-        ])
-    elif job.method_id == "ap03":
-        single, multi, scale = (
-            job.methods.ap03.single,
-            job.methods.ap03.multi,
-            job.methods.ap03.scale,
-        )
-        base_single, base_multi, base_scale = (
-            defaults.methods.ap03.single,
-            defaults.methods.ap03.multi,
-            defaults.methods.ap03.scale,
-        )
-        rows.extend([
-            ("single_marker", "METHOD-SPECIFIC SETTINGS", "Single diagnostic scale marker", guided_current("single_marker", single.scale_marker_id), base_single.scale_marker_id, "Diagnostic marker chosen after filtered observations."),
-            ("multi_markers", "METHOD-SPECIFIC SETTINGS", "Multi primary marker set", guided_current("multi_markers", _ids_text(multi.marker_ids)), "auto", "Auto uses every compatible filtered marker."),
-            ("scale_reprojection", "METHOD-SPECIFIC SETTINGS", "Scale RANSAC threshold [px]", scale.reprojection_threshold_px, base_scale.reprojection_threshold_px, "Shared by Single and Multi; smaller requires tighter triangulation support."),
-            ("scale_ransac", "METHOD-SPECIFIC SETTINGS", "Scale RANSAC iterations", scale.ransac_iterations, base_scale.ransac_iterations, "Shared by Single and Multi; higher explores more hypotheses but increases runtime."),
-            ("scale_inliers", "METHOD-SPECIFIC SETTINGS", "Scale minimum inliers", scale.minimum_inliers, base_scale.minimum_inliers, "Shared by Single and Multi; higher requires more supporting views per marker corner."),
-            ("scale_max_observations", "METHOD-SPECIFIC SETTINGS", "Maximum observations per marker", scale.maximum_observations_per_marker, base_scale.maximum_observations_per_marker, "Quality-ranked cap before corner triangulation; null keeps all."),
-        ])
-    else:
-        current_extension = job.methods.extensions.get(job.method_id, {})
-        default_extension = defaults.methods.extensions.get(job.method_id, {})
-        rows.append(
-            (
-                "extension",
-                "METHOD-SPECIFIC SETTINGS",
-                "Extension options (YAML)",
-                yaml.safe_dump(
-                    current_extension, default_flow_style=True
-                ).strip(),
-                yaml.safe_dump(
-                    default_extension, default_flow_style=True
-                ).strip(),
-                "Validated against the registered method config model.",
-            )
-        )
-    if job.method_id in {"ap01", "ap03"}:
-        rows.extend([
-            ("matcher", "COLMAP SETTINGS", "Matcher", job.colmap.matcher, "exhaustive", "Exhaustive compares all image pairs; sequential limits temporal pairs."),
-            ("compute_mode", "COLMAP SETTINGS", "COLMAP compute mode", job.colmap.compute_mode, "cpu_baseline", "CPU baseline is reproducible; GPU is explicit; auto probes capability and records the resolved device."),
-            ("mapper_matches", "COLMAP SETTINGS", "Mapper minimum matches", job.colmap.mapper_minimum_matches, 8, "Higher requires stronger image pairs; lower may add weak registrations."),
-            ("maximum_image_size", "COLMAP SETTINGS", "Maximum feature image size", job.colmap.maximum_image_size, 2400, "Larger preserves detail but increases memory/runtime."),
-            ("maximum_features", "COLMAP SETTINGS", "Maximum features per image", job.colmap.maximum_features, 8192, "Larger improves difficult matching but increases runtime."),
-        ])
-        if job.colmap.matcher == "sequential":
-            rows.extend([
-                ("sequential_overlap", "COLMAP SETTINGS", "Sequential overlap", job.colmap.sequential_overlap, 20, "Number of temporal neighbors; higher widens matching."),
-                ("loop_detection", "COLMAP SETTINGS", "Sequential loop detection", job.colmap.loop_detection, True, "Adds non-local loop candidates for sequential matching."),
-            ])
-    return rows if groups is None else [row for row in rows if row[1] in groups]
 
 
 def _bool_value(value: str) -> bool:
@@ -3817,6 +3654,30 @@ def _format_setting_value(value: object) -> str:
     if isinstance(value, float):
         return format(Decimal(str(value)), "f")
     return str(value)
+
+
+_PUBLIC_POLICY_NAMES = {
+    "legacy_main_v1": "baseline Direct/Relay",
+    "wizard_robustness_v1": "robust consensus",
+    "legacy_smart_v1": "smart frame budgets",
+    "wizard_graph_preserving_v1": "graph-preserving preselection",
+    "legacy_maximum_bottleneck_v1": "maximum-bottleneck tree",
+    "wizard_maximum_bottleneck_v2": "path-aware maximum-bottleneck tree",
+    "legacy_observation_quality_v1": "geometric observation quality",
+    "wizard_selection_score_v2": "shared selection score",
+    "legacy_pinhole_v1": "pinhole",
+    "distortion_aware_v1": "distortion-aware",
+    "legacy_colmap_defaults_v1": "COLMAP defaults",
+    "wizard_explicit_limits_v1": "explicit feature limits",
+    "legacy_registered_image_redetection_v1": "registered-image detection",
+    "wizard_filtered_observations_v1": "filtered registered-image detection",
+}
+
+
+def _public_policy_name(value: object) -> object:
+    """Return a stable product label without exposing compatibility names."""
+
+    return _PUBLIC_POLICY_NAMES.get(str(value), value)
 
 
 def _optional_positive_int(value: str) -> int | None:
@@ -3840,7 +3701,9 @@ def _prompt_enum_choice(
     values = [value for value, _ in choices]
     for index, (value, meaning) in enumerate(choices, 1):
         suffix = " (current)" if value == current else ""
-        typer.echo(f"  {index}. {value}{suffix} — {meaning}")
+        typer.echo(
+            f"  {index}. {_public_policy_name(value)}{suffix} — {meaning}"
+        )
     default = values.index(current) + 1 if current in values else 1
     while True:
         raw = str(typer.prompt("Selection", default=default)).strip().lower()
@@ -3856,7 +3719,7 @@ def _prompt_enum_choice(
         if raw and len(matches) == 1:
             return matches[0]
         _show_input_error(
-            f"Choose 1-{len(values)} or enter one of: {', '.join(values)}."
+            f"Choose 1-{len(values)} or enter a displayed option name."
         )
 
 
@@ -3882,8 +3745,8 @@ def _edit_method_job(
                 str(index),
                 group,
                 label,
-                _format_setting_value(current),
-                _format_setting_value(default),
+                _format_setting_value(_public_policy_name(current)),
+                _format_setting_value(_public_policy_name(default)),
                 meaning,
             )
         console.print(table)
@@ -3959,7 +3822,7 @@ def _edit_method_job(
                         (
                             (
                                 "baseline",
-                                "simulation baseline contract; force marker 14",
+                                "canonical baseline contract; force marker 14",
                             ),
                             (
                                 "auto",
@@ -3969,6 +3832,68 @@ def _edit_method_job(
                                 "manual",
                                 "show all detected marker IDs once after preflight",
                             ),
+                        ),
+                    )
+                elif key == "ap01_advanced_strategy":
+                    value = _prompt_enum_choice(
+                        label,
+                        str(current),
+                        (
+                            ("legacy_main_v1", "standard Direct/Relay behavior"),
+                            ("wizard_robustness_v1", "configurable caps and consensus gates"),
+                        ),
+                    )
+                elif key == "ap02_frame_strategy":
+                    value = _prompt_enum_choice(
+                        label,
+                        str(current),
+                        (
+                            ("legacy_smart_v1", "smart selection at the BA boundary"),
+                            ("wizard_graph_preserving_v1", "advanced pre-initialization graph selection"),
+                        ),
+                    )
+                elif key == "ap02_initialization_strategy":
+                    value = _prompt_enum_choice(
+                        label,
+                        str(current),
+                        (
+                            ("legacy_maximum_bottleneck_v1", "deterministic maximum-frontier tree"),
+                            ("wizard_maximum_bottleneck_v2", "advanced path-level tie strategy"),
+                            ("unweighted_bfs_diagnostic", "diagnostic unweighted breadth-first tree"),
+                        ),
+                    )
+                elif key == "ap02_edge_weight_strategy":
+                    value = _prompt_enum_choice(
+                        label,
+                        str(current),
+                        (
+                            ("legacy_observation_quality_v1", "geometric observation quality"),
+                            ("wizard_selection_score_v2", "advanced shared quality score"),
+                        ),
+                    )
+                elif key == "ap02_reprojection_model":
+                    value = _prompt_enum_choice(
+                        label,
+                        str(current),
+                        (
+                            ("legacy_pinhole_v1", "zero-distortion pinhole projection"),
+                            ("distortion_aware_v1", "advanced camera-info distortion projection"),
+                        ),
+                    )
+                elif key == "ap03_feature_limit_policy":
+                    value = _prompt_enum_choice(
+                        label, str(current),
+                        (
+                            ("legacy_colmap_defaults_v1", "leave SIFT limits unset"),
+                            ("wizard_explicit_limits_v1", "apply configured AP03 SIFT limits"),
+                        ),
+                    )
+                elif key == "ap03_scale_input_policy":
+                    value = _prompt_enum_choice(
+                        label, str(current),
+                        (
+                            ("legacy_registered_image_redetection_v1", "re-detect every registered image"),
+                            ("wizard_filtered_observations_v1", "gate re-detections through filtered observations"),
                         ),
                     )
                 elif key == "matcher":
@@ -4126,6 +4051,51 @@ def _edit_method_job(
                         contexts=selection_contexts,
                         requested_mode="manual",
                     )
+            elif key == "ap01_advanced_strategy":
+                field = "advanced_strategy"
+                updated = value
+                ap01 = job.methods.ap01.model_copy(update={field: updated})
+                job.methods = job.methods.model_copy(
+                    update={"ap01": ap01}, deep=True
+                )
+            elif key in {
+                "ap03_feature_limit_policy",
+                "ap03_scale_input_policy",
+                "ap03_minimum_marker_area",
+            }:
+                field = {
+                    "ap03_feature_limit_policy": "feature_limit_policy",
+                    "ap03_scale_input_policy": "scale_input_policy",
+                    "ap03_minimum_marker_area": "minimum_marker_area_px2",
+                }[key]
+                typed = float(value) if key == "ap03_minimum_marker_area" else value
+                ap03 = job.methods.ap03.model_copy(update={field: typed})
+                job.methods = job.methods.model_copy(
+                    update={"ap03": ap03}, deep=True
+                )
+            elif key in {
+                "ap02_frame_strategy",
+                "ap02_initialization_strategy",
+                "ap02_edge_weight_strategy",
+                "ap02_reprojection_model",
+            }:
+                field = {
+                    "ap02_frame_strategy": "frame_selection_strategy",
+                    "ap02_initialization_strategy": "initialization_strategy",
+                    "ap02_edge_weight_strategy": "graph_edge_weight_strategy",
+                    "ap02_reprojection_model": "reprojection_model",
+                }[key]
+                ap02 = job.methods.ap02.model_copy(update={field: value})
+                job.methods = job.methods.model_copy(
+                    update={"ap02": ap02}, deep=True
+                )
+            elif key == "ap01_direct_target":
+                ap01 = job.methods.ap01.model_copy(
+                    update={"direct_target_camera": str(value).strip()}
+                )
+                job.methods = job.methods.model_copy(
+                    update={"ap01": ap01}, deep=True
+                )
             elif key in {
                 "evaluation_reprojection",
                 "evaluation_inliers",
@@ -5089,7 +5059,7 @@ def _build_simulation_batch_outcome(
                 **common,
             )
             path = experiment_queue_root / "01_prepare_input.yaml"
-            save_config(config, path)
+            save_user_config(config, path)
             experiment_runs.append(QueuedRun(config, path))
         else:
             for method_index, job in enumerate(method_jobs, 1):
@@ -5116,7 +5086,7 @@ def _build_simulation_batch_outcome(
                     experiment_queue_root
                     / f"{method_index:02d}_{label}.yaml"
                 )
-                save_config(config, path)
+                save_user_config(config, path)
                 experiment_runs.append(QueuedRun(config, path))
         queue_path = _save_wizard_queue(
             experiment_queue_root,
@@ -5357,7 +5327,7 @@ def new_calibration_wizard(
             **common,
         )
         path = config.project.workspace_root / dataset_id / "rigcal.yaml"
-        save_config(config, path)
+        save_user_config(config, path)
         return WizardOutcome(config, path)
 
     queued: list[QueuedRun] = []
@@ -5377,7 +5347,7 @@ def new_calibration_wizard(
             **common,
         )
         path = queue_root / f"{index:02d}_{label}.yaml"
-        save_config(config, path)
+        save_user_config(config, path)
         queued.append(QueuedRun(config, path))
     manifest = {
         "kind": "rigcal_queue",
@@ -5420,6 +5390,52 @@ def new_calibration_wizard(
     return WizardOutcome(first.config, first.path, tuple(rest))
 
 
+def _load_saved_setup_config(path: Path) -> RigConfig:
+    """Load a setup and rebind published provenance to its experiment input."""
+
+    config = load_config(path)
+    is_published_provenance = (
+        path.name == "resolved_config.yaml"
+        and len(path.parents) >= 5
+        and path.parents[3].name == "methods"
+        and (path.parents[4] / "dataset.json").is_file()
+    )
+    if not is_published_provenance:
+        return config
+    experiment = path.parents[4].resolve()
+    moving_intrinsics = (
+        experiment
+        / "raw_images"
+        / "camera_info"
+        / f"{config.moving_camera.id}.json"
+    )
+    return config.model_copy(
+        update={
+            "dataset": config.dataset.model_copy(
+                update={
+                    "source_kind": InputSourceKind.PREPARED,
+                    "prepared_root": experiment,
+                    "input_root": experiment,
+                },
+                deep=True,
+            ),
+            "moving_camera": config.moving_camera.model_copy(
+                update={
+                    "intrinsics": (
+                        moving_intrinsics
+                        if moving_intrinsics.is_file()
+                        else config.moving_camera.intrinsics
+                    ),
+                    "video": None,
+                    "frames": None,
+                },
+                deep=True,
+            ),
+        },
+        deep=True,
+    )
+
+
 def _config_candidates(repository_root: Path) -> list[Path]:
     register_builtin_components()
     candidates = list((repository_root / "workspace").glob("**/*.yaml"))
@@ -5433,7 +5449,7 @@ def _config_candidates(repository_root: Path) -> list[Path]:
     unique: dict[str, Path] = {}
     for path in sorted(set(path.resolve() for path in candidates)):
         try:
-            config = load_config(path)
+            config = _load_saved_setup_config(path)
             matching = [
                 adapter
                 for adapter in input_adapters
@@ -5529,7 +5545,7 @@ def choose_config(repository_root: Path, console: Console) -> tuple[RigConfig, P
     index = typer.prompt("Setup number", default=1, type=int)
     if index < 1 or index > len(paths):
         raise typer.BadParameter("Invalid setup number")
-    return load_config(paths[index - 1]), paths[index - 1]
+    return _load_saved_setup_config(paths[index - 1]), paths[index - 1]
 
 
 def repeat_setup_wizard(repository_root: Path, console: Console) -> WizardOutcome:
@@ -5548,7 +5564,7 @@ def repeat_setup_wizard(repository_root: Path, console: Console) -> WizardOutcom
             candidate = Path(str(definition.get("config", "")))
             if not candidate.is_absolute():
                 candidate = (queue_manifest.parent / candidate).resolve()
-            loaded.append(load_config(candidate))
+            loaded.append(_load_saved_setup_config(candidate))
         if not loaded:
             raise RuntimeError(f"Saved queue has no runnable configs: {queue_manifest}")
         stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
@@ -5563,7 +5579,7 @@ def repeat_setup_wizard(repository_root: Path, console: Console) -> WizardOutcom
             destination = repeat_root / (
                 f"{index:02d}_{queued_config.project.run_label}.yaml"
             )
-            save_config(queued_config, destination)
+            save_user_config(queued_config, destination)
             queued.append(QueuedRun(queued_config, destination))
         _save_wizard_queue(
             repeat_root,
@@ -5584,7 +5600,7 @@ def repeat_setup_wizard(repository_root: Path, console: Console) -> WizardOutcom
         / "repeats"
         / f"{label}.yaml"
     )
-    save_config(config, destination)
+    save_user_config(config, destination)
     console.print(f"Template: {source}")
     return WizardOutcome(config, destination)
 
@@ -5627,7 +5643,7 @@ def advanced_wizard(repository_root: Path, console: Console) -> WizardOutcome | 
         table.add_column("Method(s)")
         table.add_column("Run label")
         table.add_column("Configuration", overflow="fold")
-        loaded = [load_config(path) for path in candidates]
+        loaded = [_load_saved_setup_config(path) for path in candidates]
         for index, (config, path) in enumerate(
             zip(loaded, candidates, strict=True), 1
         ):
@@ -5687,7 +5703,7 @@ def advanced_wizard(repository_root: Path, console: Console) -> WizardOutcome | 
                 destination = (
                     directory / f"{len(queued) + 1:02d}_{label}.yaml"
                 )
-                save_config(config, destination)
+                save_user_config(config, destination)
                 queued.append(QueuedRun(config, destination))
         _save_wizard_queue(
             directory, f"overnight_{stamp}", queued
@@ -5712,7 +5728,7 @@ def advanced_wizard(repository_root: Path, console: Console) -> WizardOutcome | 
         queued = []
         for label, variant in variants:
             destination = directory / f"{label}.yaml"
-            save_config(variant, destination)
+            save_user_config(variant, destination)
             queued.append(QueuedRun(variant, destination))
         _save_wizard_queue(
             directory,
@@ -5789,7 +5805,7 @@ def advanced_wizard(repository_root: Path, console: Console) -> WizardOutcome | 
         / "experiments"
         / f"{job.label}.yaml"
     )
-    save_config(config, destination)
+    save_user_config(config, destination)
     console.print(f"Template: {source}")
     return WizardOutcome(config, destination)
 
@@ -5840,7 +5856,15 @@ def show_summary(config: RigConfig, config_path: Path, console: Console) -> None
             if config.project.execution_mode == "prepare_only"
             else "Methods"
         ),
-        ", ".join(config.methods.enabled),
+        ", ".join(
+            (
+                f"{method_id.upper()} "
+                f"{getattr(config.methods, method_id).method_contract}"
+                if method_id in {"ap01", "ap02", "ap03"}
+                else method_id
+            )
+            for method_id in config.methods.enabled
+        ),
     )
     table.add_row("Execution", config.project.execution_mode)
     if config.dataset.scene_type is SceneType.SIMULATION:
@@ -5876,16 +5900,22 @@ def show_summary(config: RigConfig, config_path: Path, console: Console) -> None
             "world appearance only; may change pixels but never K/D",
         )
     table.add_row("Observations", "all passing quality checks")
-    table.add_row(
-        "Scientific selections",
-        (
-            f"AP01 root={config.methods.ap01.root_camera}; "
-            f"AP02 ref={config.methods.ap02.reference_marker_id}; "
-            f"AP03 single={config.methods.ap03.single.scale_marker_id}; "
-            f"AP03 multi={config.methods.ap03.multi.marker_ids}; "
-            f"evaluation={config.evaluation.anchor_marker_id}"
-        ),
-    )
+    selections: list[str] = []
+    if "ap01" in config.methods.enabled:
+        selections.append(f"AP01 root={config.methods.ap01.root_camera}")
+    if "ap02" in config.methods.enabled:
+        selections.append(
+            f"AP02 ref={config.methods.ap02.reference_marker_id}"
+        )
+    if "ap03" in config.methods.enabled:
+        selections.extend(
+            [
+                f"AP03 single={config.methods.ap03.single.scale_marker_id}",
+                f"AP03 multi={config.methods.ap03.multi.marker_ids}",
+            ]
+        )
+    selections.append(f"evaluation={config.evaluation.anchor_marker_id}")
+    table.add_row("Scientific selections", "; ".join(selections))
     console.print(table)
 
 
@@ -6591,459 +6621,36 @@ def show_queue_summary(outcome: WizardOutcome, console: Console) -> None:
     )
 
 
-def show_results(repository_root: Path, console: Console) -> None:
-    entries = index_results(repository_root / "results")
-    if not entries:
-        console.print(
-            "No layout-v2 calibration result was found. Completed experiments "
-            "appear here after SUMMARY.json has been published."
-        )
-        return
-    table = Table(title="Calibration results", expand=True)
-    table.add_column("#", justify="right", width=3)
-    table.add_column("Experiment", ratio=2, overflow="fold")
-    table.add_column("Dataset / input", ratio=2, overflow="fold")
-    table.add_column("Result status", ratio=1, overflow="fold")
-    table.add_column("Methods", ratio=1, overflow="fold")
-    for index, entry in enumerate(entries, 1):
-        summary_payload = json.loads(
-            (entry.path / "SUMMARY.json").read_text(encoding="utf-8")
-        )
-        input_label = (
-            f"{summary_payload.get('sampling_rate', 'native_rate')}\n"
-            f"{entry.dataset_state}"
-        )
-        result_label = ", ".join(entry.method_statuses) or "-"
-        table.add_row(
-            str(index),
-            entry.experiment_id or entry.dataset_id,
-            input_label,
-            entry.status,
-            result_label,
-        )
-    console.print(table)
-    console.print(
-        "[dim]Simulation scope: route, density, resolution, FOV and blur affect "
-        "the moving camera; lighting affects the whole world. pct = percent.[/dim]"
-    )
-    selected = typer.prompt("Result number to inspect (0 = back)", default=0, type=int)
-    if selected == 0:
-        return
-    if selected < 1 or selected > len(entries):
-        raise typer.BadParameter("Invalid result number")
-    entry = entries[selected - 1]
-    # Layout-v2 scientific products are derived idempotently from published
-    # artifacts on first access. Calibration methods are never rerun here.
-    reconcile_existing_experiment(
-        entry.path,
-        dataset_root=entry.path,
-        category=entry.category,
-    )
-    results_txt = entry.path / "RESULTS.txt"
-    console.print(
-        Panel(
-            f"Human-readable results: {results_txt}\n"
-            f"Result folder: {entry.path}",
-            title=f"{entry.dataset_id} — result folder",
-        )
-    )
-    comparison_payload = json.loads(
-        (entry.path / "COMPARISON.json").read_text(encoding="utf-8")
-    )
-    rows = [
-        row
-        for row in comparison_payload.get("methods", [])
-        if isinstance(row, dict)
-    ]
-    methods = Table(title="Method variants and scientific status")
-    methods.add_column("#", justify="right")
-    methods.add_column("Method / variant")
-    methods.add_column("Artifact")
-    methods.add_column("Quality")
-    methods.add_column("Anchor export")
-    methods.add_column("Runtime")
-    methods.add_column("Coverage")
-    methods.add_column("Primary")
-    methods.add_column("Result path", overflow="fold")
-    methods.add_column("Configuration / warning", overflow="fold")
-    readable: list[Path] = []
-    for index, row in enumerate(rows, 1):
-        result_path = entry.path / str(row.get("result_path", ""))
-        if (
-            row.get("artifact_status") == "available"
-            or row.get("status") == "available"
-        ):
-            readable.append(result_path)
-        runtime = row.get("runtime_seconds")
-        methods.add_row(
-            str(index),
-            f"{row.get('method', '-')}/{row.get('label', '-')}",
-            str(row.get("artifact_status") or row.get("status", "-")),
-            str(row.get("quality_status") or "-"),
-            str(row.get("anchor_export_status") or "-"),
-            f"{float(runtime):.1f}s" if runtime is not None else "-",
-            str(row.get("static_camera_count") or "-"),
-            str(row.get("primary_result") or "-"),
-            str(result_path),
-            "; ".join(
-                value
-                for value in (
-                    ", ".join(
-                        f"{key}={item}"
-                        for key, item in (
-                            row.get("config_summary") or {}
-                        ).items()
-                        if item is not None
-                    ),
-                    str(row.get("warning") or ""),
-                )
-                if value
-            ),
-        )
-    console.print(methods)
-    console.print(
-        f"Human-readable experiment results: {results_txt}\n"
-        f"Machine comparison: {entry.path / 'COMPARISON.json'}\n"
-        f"Common evaluations: {entry.path / 'evaluations'}\n"
-        f"Failed attempts: {entry.path / 'attempts'}"
-    )
-    report_options = {"1": results_txt}
-    camera_map = entry.path / "SECONDARY_CAMERA_MAP_RESULTS.txt"
-    marker_map = entry.path / "SECONDARY_AP02_MARKER_MAP_RESULTS.txt"
-    option_labels = ["1 = overall RESULTS.txt", "2 = one method RESULT.txt"]
-    if camera_map.is_file():
-        report_options["3"] = camera_map
-        option_labels.append("3 = secondary camera-map GT")
-    if marker_map.is_file():
-        report_options["4"] = marker_map
-        option_labels.append("4 = secondary AP02 marker-map GT")
-    option_labels.append("5 = open isolated RViz visualization")
-    choice = str(
-        typer.prompt(
-            "Read " + ", ".join(option_labels) + ", 0 = back",
-            default="1",
-        )
-    ).strip()
-    if choice == "0":
-        return
-    if choice == "5":
-        try:
-            session = launch_isolated_rviz(entry.path, repository_root)
-        except RuntimeError as exc:
-            console.print(
-                Panel(
-                    str(exc),
-                    title="RViz visualization unavailable",
-                    border_style="yellow",
-                )
-            )
-            return
-        console.print(
-            Panel(
-                (
-                    f"Session: {session['session_id']}\n"
-                    f"ROS_DOMAIN_ID: {session['ros_domain_id']}\n"
-                    f"PID: {session['pid']}\n"
-                    f"Log: {session['log']}\n\n"
-                    "RViz runs independently in the background. You can open "
-                    "another result without closing this window."
-                ),
-                title="RViz session started",
-                border_style="green",
-            )
-        )
-        return
-    if choice in report_options:
-        selected_report = report_options[choice]
-        if not selected_report.is_file():
-            console.print(
-                "The requested report is unavailable; see RESULTS.json for "
-                "the recorded reason."
-            )
-            return
-        console.print(
-            selected_report.read_text(encoding="utf-8"), markup=False
-        )
-        return
-    if choice != "2" or not readable:
-        raise typer.BadParameter("Invalid result view")
-    inspect = typer.prompt("Method number", type=int)
-    if inspect < 1 or inspect > len(rows):
-        raise typer.BadParameter("Invalid method number")
-    selected_row = rows[inspect - 1]
-    selected_path = entry.path / str(selected_row.get("result_path", ""))
-    result_txt = selected_path / "RESULT.txt"
-    if not result_txt.is_file():
-        console.print("This row is a failed attempt; see FAILURE.txt there.")
-        return
-    console.print(result_txt.read_text(encoding="utf-8"), markup=False)
-    console.print(
-        f"Diagnostics: {selected_path / 'diagnostics'}\n"
-        f"Complete logs: {selected_path / 'logs'}\n"
-        f"Provenance: {selected_path / 'provenance'}"
-    )
-
-
-def _human_size(value: int) -> str:
-    size = float(value)
-    for unit in ("B", "KiB", "MiB", "GiB", "TiB"):
-        if size < 1024.0 or unit == "TiB":
-            return f"{size:.1f} {unit}"
-        size /= 1024.0
-    return f"{value} B"
+from .ui.result_browser import _is_internal_evidence_result, show_results
+from .ui.storage_cleanup import human_size as _human_size
 
 
 def cleanup_storage_wizard(
     repository_root: Path, console: Console
 ) -> None:
-    temporary_root = (
-        repository_root.resolve() / "workspace" / "temporary_runs"
-    )
-    active_runs = [
-        path
-        for path in (
-            sorted(temporary_root.iterdir())
-            if temporary_root.is_dir()
-            else ()
-        )
-        if path.is_dir() and _run_process_is_active(path)
-    ]
-    if active_runs:
-        console.print(
-            Panel(
-                "Cleanup was not started because another rigcal calibration "
-                "is still active:\n"
-                + "\n".join(f"- {path}" for path in active_runs)
-                + "\n\nStop the active run first, then open Cleanup storage "
-                "again.",
-                title="Cleanup blocked",
-                border_style="red",
-            )
-        )
-        return
+    from .ui.storage_cleanup import run_storage_cleanup
 
-    console.print(
-        Panel(
-            "Choose three storage groups independently. Every selected group "
-            "is shown first and deleted only after one final confirmation.\n\n"
-            "Published results include their embedded canonical raw images, "
-            "observations and diagnostics. Dataset cleanup additionally "
-            "covers legacy datasets/ and workspace/preparation_cache. "
-            "Temporary cleanup covers runs, queues, batches and caches under "
-            "workspace/.\n\n"
-            "Always kept: data_local/, config/intrinsics/, source code and "
-            "simulation assets. rigcal never asks to delete data_local here.",
-            title="Cleanup storage",
-        )
-    )
-
-    def review(
-        plan: CleanupPlan,
-        *,
-        title: str,
-        prompt: str,
-    ) -> CleanupPlan | None:
-        if not plan.targets:
-            console.print(f"{title}: already empty.")
-            return None
-        table = Table(title=title)
-        table.add_column("Selected path", overflow="fold")
-        table.add_column("Kind")
-        for target in plan.targets:
-            try:
-                display = target.path.relative_to(
-                    repository_root.resolve()
-                )
-            except ValueError:
-                display = target.path
-            table.add_row(str(display), target.kind)
-        table.add_row(
-            f"{plan.file_count} files",
-            (
-                f"{_human_size(plan.logical_bytes)} logical; "
-                f"{_human_size(plan.reclaimable_bytes)} reclaimable"
-            ),
-        )
-        console.print(table)
-        return plan if typer.confirm(prompt, default=False) else None
-
-    selected: list[tuple[str, CleanupPlan]] = []
-    for name, plan, title, prompt in (
-        (
-            "results",
-            build_results_cleanup_plan(repository_root),
-            "1. Published results",
-            (
-                "Select all published results, including embedded raw "
-                "datasets, for permanent deletion?"
-            ),
-        ),
-        (
-            "datasets",
-            build_dataset_cleanup_plan(repository_root),
-            "2. Prepared datasets and dataset caches",
-            (
-                "Select all legacy/prepared datasets and dataset caches for "
-                "permanent deletion?"
-            ),
-        ),
-        (
-            "temporary workspace",
-            build_temporary_cleanup_plan(repository_root),
-            "3. Temporary workspace data",
-            (
-                "Select all temporary runs, queues, batches and workspace "
-                "caches for permanent deletion?"
-            ),
-        ),
-    ):
-        reviewed = review(plan, title=title, prompt=prompt)
-        if reviewed is not None:
-            selected.append((name, reviewed))
-
-    if not selected:
-        console.print("Nothing was selected. Storage was left unchanged.")
-        return
-
-    final_plan = combine_cleanup_plans(
-        *(plan for _, plan in selected)
-    )
-    console.print(
-        Panel(
-            "Selected groups: "
-            + ", ".join(name for name, _ in selected)
-            + f"\nTargets: {len(final_plan.targets)}"
-            + f"\nFiles: {final_plan.file_count}"
-            + f"\nReclaimable: {_human_size(final_plan.reclaimable_bytes)}"
-            + "\n\ndata_local/ is not selected and will not be touched.",
-            title="Final permanent-deletion confirmation",
-            border_style="red",
-        )
-    )
-    confirmation = typer.prompt(
-        "Type DELETE to permanently remove exactly the selected storage",
-        default="",
-        show_default=False,
-    ).strip()
-    if confirmation != "DELETE":
-        console.print("Confirmation did not match. Storage was left unchanged.")
-        return
-
-    try:
-        result = execute_cleanup(final_plan)
-    except (OSError, RuntimeError) as exc:
-        _show_input_error(
-            "Cleanup stopped because deletion or verification failed: "
-            f"{exc}"
-        )
-        return
-
-    (repository_root / "results").mkdir(parents=True, exist_ok=True)
-    (repository_root / "workspace").mkdir(parents=True, exist_ok=True)
-    selected_names = {name for name, _ in selected}
-    if "results" in selected_names and index_results(
-        repository_root / "results"
-    ):
-        _show_input_error(
-            "Cleanup verification failed: View results still indexes a "
-            "published experiment."
-        )
-        return
-    console.print(
-        "[green]Cleanup completed and verified. "
-        f"{len(result['removed_targets'])} selected path(s) and "
-        f"{result['file_count']} file(s) were removed. "
-        f"Estimated reclaimed space: "
-        f"{_human_size(int(result['reclaimable_bytes_estimate']))}. "
-        "data_local was not touched.[/green]"
+    run_storage_cleanup(
+        repository_root,
+        console,
+        run_is_active=_run_process_is_active,
+        show_error=_show_input_error,
     )
 
 
 def manage_intrinsics_profiles(
     repository_root: Path, console: Console
 ) -> None:
-    while True:
-        profiles = discover_intrinsic_profiles(repository_root)
-        table = Table(title="Moving-camera intrinsics profiles")
-        table.add_column("#", justify="right")
-        table.add_column("Name / stable key", overflow="fold")
-        table.add_column("Resolution")
-        table.add_column("Model")
-        table.add_column("Size")
-        table.add_column("References")
-        table.add_column("Storage", overflow="fold")
-        references: dict[str, tuple[Path, ...]] = {}
-        for index, profile in enumerate(profiles, 1):
-            refs = intrinsic_profile_references(repository_root, profile)
-            references[profile.key] = refs
-            table.add_row(
-                str(index),
-                f"{profile.label}\n{profile.key}",
-                f"{profile.width}x{profile.height}",
-                profile.distortion_model,
-                _human_size(profile.size_bytes),
-                str(len(refs)),
-                _relative_display(profile.root, repository_root),
-            )
-        if profiles:
-            console.print(table)
-        else:
-            console.print("No managed intrinsics profiles were found.")
-        action = _choice(
-            "Intrinsics profiles",
-            {
-                "1": "create or recalculate a new immutable profile version",
-                "2": "rename a profile display alias",
-                "3": "delete a profile",
-                "0": "back to main menu",
-            },
-            "1",
-        )
-        if action == "0":
-            return
-        if action == "1":
-            _create_intrinsic_profile_only(repository_root, console)
-            continue
-        if not profiles:
-            continue
-        number = typer.prompt("Profile number", type=int)
-        if number < 1 or number > len(profiles):
-            _show_input_error("Invalid profile number.")
-            continue
-        profile = profiles[number - 1]
-        if action == "2":
-            alias = typer.prompt(
-                "New display name", default=profile.label
-            ).strip()
-            updated = update_profile_alias(profile, alias)
-            console.print(
-                f"[green]Display name updated to '{updated.label}'. Stable "
-                f"key remains {updated.key}.[/green]"
-            )
-            continue
-        refs = references[profile.key]
-        if refs:
-            console.print(
-                f"Profile is referenced by {len(refs)} saved configuration(s). "
-                "Completed scientific results will remain, but a configuration "
-                "without a published intrinsics snapshot may no longer be rerunnable."
-            )
-            for reference in refs[:10]:
-                console.print(f"  - {reference}")
-            if len(refs) > 10:
-                console.print(f"  ... and {len(refs) - 10} more")
-        if typer.confirm(
-            f"Permanently delete profile {profile.key}?",
-            default=False,
-        ):
-            try:
-                delete_profile(repository_root, profile)
-            except RuntimeError as exc:
-                _show_input_error(str(exc))
-                continue
-            console.print(
-                "[green]Profile deleted. Completed method results were kept.[/green]"
-            )
+    from .ui.intrinsics import run_intrinsics_manager
+
+    run_intrinsics_manager(
+        repository_root,
+        console,
+        choose=_choice,
+        create_profile=_create_intrinsic_profile_only,
+        relative_display=_relative_display,
+        show_error=_show_input_error,
+    )
 
 
 def show_doctor(repository_root: Path, console: Console) -> None:
@@ -7062,578 +6669,17 @@ def show_doctor(repository_root: Path, console: Console) -> None:
         console.print("Installation is ready for the configured baseline methods.")
 
 
-def _manifest_process_is_active(manifest_path: Path) -> bool:
-    try:
-        payload = json.loads(manifest_path.read_text(encoding="utf-8"))
-        pid = int(payload.get("runner_pid") or 0)
-    except Exception:
-        return False
-    if pid <= 0 or pid == os.getpid():
-        return False
-    try:
-        os.kill(pid, 0)
-    except (OSError, ValueError):
-        return False
-    command_path = Path(f"/proc/{pid}/cmdline")
-    if not command_path.is_file():
-        # Windows has no /proc command line. A live PID recorded by a rigcal
-        # manifest is treated conservatively as active instead of risking
-        # deletion underneath another process.
-        return os.name == "nt"
-    try:
-        command = command_path.read_bytes().replace(b"\0", b" ")
-    except OSError:
-        return False
-    return b"rigcal" in command or b"camera_rig_calibration" in command
-
-
-def _transaction_payload(path: Path, name: str) -> dict:
-    candidate = path / name
-    try:
-        payload = json.loads(candidate.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
-        return {}
-    return payload if isinstance(payload, dict) else {}
-
-
-def incomplete_runs(repository_root: Path) -> list[ResultEntry]:
-    entries: list[ResultEntry] = []
-    temporary_root = (
-        repository_root.resolve() / "workspace" / "temporary_runs"
-    )
-    if not temporary_root.is_dir():
-        return entries
-    for transaction in sorted(
-        path for path in temporary_root.iterdir() if path.is_dir()
-    ):
-        state = _transaction_payload(transaction, "queue_state.json")
-        journal = _transaction_payload(
-            transaction, "queue_transaction.json"
-        )
-        manifests: list[dict] = []
-        for manifest_path in transaction.rglob("run_manifest.json"):
-            try:
-                payload = json.loads(
-                    manifest_path.read_text(encoding="utf-8")
-                )
-            except (OSError, json.JSONDecodeError):
-                continue
-            if isinstance(payload, dict):
-                manifests.append(payload)
-        if not state and not journal and not manifests:
-            continue
-        statuses = [
-            str(row.get("status", "pending"))
-            for row in state.get("entries", {}).values()
-            if isinstance(row, dict)
-        ]
-        statuses.extend(
-            str(payload.get("status", "unknown")) for payload in manifests
-        )
-        journal_status = str(journal.get("status", ""))
-        if "running" in statuses:
-            status = "running"
-        elif journal_status == "publication_failed":
-            status = "publication_failed"
-        elif "failed_preflight" in statuses:
-            status = "failed_preflight"
-        elif "failed" in statuses:
-            status = "failed"
-        elif "interrupted" in statuses:
-            status = "interrupted"
-        elif "waiting_for_selection" in statuses:
-            status = "waiting_for_selection"
-        elif "waiting_for_observation_review" in statuses:
-            status = "waiting_for_observation_review"
-        else:
-            status = journal_status or "incomplete"
-        first = manifests[0] if manifests else {}
-        methods = tuple(
-            dict.fromkeys(
-                method
-                for payload in manifests
-                for method in payload.get("enabled_methods", [])
-            )
-        )
-        entries.append(
-            ResultEntry(
-                dataset_id=str(
-                    first.get("dataset_id")
-                    or state.get("dataset_id")
-                    or transaction.name
-                ),
-                run_id=str(
-                    journal.get("queue_id")
-                    or state.get("queue_id")
-                    or transaction.name
-                ),
-                status=status,
-                path=transaction,
-                methods=methods,
-                category=str(first.get("result_category", "")),
-                experiment_id=str(first.get("experiment_id", "")),
-            )
-        )
-    return entries
-
-
-def _active_run_stage(run: Path) -> str:
-    for manifest_path in sorted(run.rglob("run_manifest.json")):
-        try:
-            manifest = json.loads(
-                manifest_path.read_text(encoding="utf-8")
-            )
-        except Exception:
-            continue
-        for stage in manifest.get("stages", []):
-            if stage.get("status") in {
-                "running",
-                "failed",
-                "interrupted",
-            }:
-                return str(stage.get("id", "unknown"))
-        for stage in manifest.get("stages", []):
-            if stage.get("status") == "pending":
-                return str(stage.get("id", "unknown"))
-    return "unknown"
-
-
-def _run_process_is_active(run: Path) -> bool:
-    return any(
-        _manifest_process_is_active(path)
-        for path in run.rglob("run_manifest.json")
-    )
-
-
-def _validated_incomplete_run(repository_root: Path, entry: ResultEntry) -> Path:
-    temporary_root = (
-        repository_root / "workspace" / "temporary_runs"
-    ).resolve()
-    run = entry.path.resolve()
-    try:
-        relative = run.relative_to(temporary_root)
-    except ValueError as exc:
-        raise RuntimeError(
-            f"Refusing to modify a run outside workspace/temporary_runs/: {run}"
-        ) from exc
-    if len(relative.parts) != 1:
-        raise RuntimeError(f"Refusing unexpected run path: {run}")
-    if not (
-        (run / "queue_transaction.json").is_file()
-        or (run / "queue_state.json").is_file()
-        or any(run.rglob("run_manifest.json"))
-    ):
-        raise RuntimeError(f"Temporary queue metadata is missing: {run}")
-    if _run_process_is_active(run):
-        raise RuntimeError(
-            "This run still has an active rigcal process. Press Ctrl+C in its original "
-            "terminal first, then open Manage incomplete runs again."
-        )
-    return run
-
-
-def _interrupt_incomplete_run(run: Path) -> None:
-    manifest_paths = list(run.rglob("run_manifest.json"))
-    active_pids: set[int] = set()
-    for manifest_path in manifest_paths:
-        if not _manifest_process_is_active(manifest_path):
-            continue
-        try:
-            payload = json.loads(
-                manifest_path.read_text(encoding="utf-8")
-            )
-            active_pids.add(int(payload.get("runner_pid") or 0))
-        except Exception:
-            continue
-    for pid in sorted(value for value in active_pids if value > 0):
-        os.kill(pid, signal.SIGINT)
-    deadline = time.monotonic() + 5.0
-    while time.monotonic() < deadline and _run_process_is_active(run):
-        time.sleep(0.1)
-    if _run_process_is_active(run):
-        for manifest_path in manifest_paths:
-            try:
-                payload = json.loads(
-                    manifest_path.read_text(encoding="utf-8")
-                )
-                pid = int(payload.get("runner_pid") or 0)
-            except Exception:
-                continue
-            if _manifest_process_is_active(manifest_path):
-                os.kill(pid, signal.SIGTERM)
-        deadline = time.monotonic() + 5.0
-        while time.monotonic() < deadline and _run_process_is_active(run):
-            time.sleep(0.1)
-    if _run_process_is_active(run):
-        raise RuntimeError(
-            "Could not stop every active rigcal process; temporary files "
-            "were kept unchanged"
-        )
-    interrupted_at = datetime.now().astimezone().isoformat(
-        timespec="seconds"
-    )
-    for manifest_path in manifest_paths:
-        try:
-            manifest = json.loads(
-                manifest_path.read_text(encoding="utf-8")
-            )
-        except (OSError, json.JSONDecodeError):
-            continue
-        if manifest.get("status") not in {"completed", "duplicate_skipped"}:
-            manifest["status"] = "interrupted"
-        manifest["runner_pid"] = None
-        manifest["interrupted_at"] = interrupted_at
-        for stage in manifest.get("stages", []):
-            if stage.get("status") == "running":
-                stage["status"] = "interrupted"
-                stage["error"] = "Interrupted from Manage incomplete runs"
-        temporary = manifest_path.with_name(manifest_path.name + ".tmp")
-        temporary.write_text(
-            json.dumps(manifest, indent=2) + "\n", encoding="utf-8"
-        )
-        temporary.replace(manifest_path)
-    state_path = run / "queue_state.json"
-    if state_path.is_file():
-        state = _transaction_payload(run, "queue_state.json")
-        for row in state.get("entries", {}).values():
-            if (
-                isinstance(row, dict)
-                and row.get("status")
-                not in {"completed", "duplicate_skipped"}
-            ):
-                row["status"] = "interrupted"
-        state["updated_at"] = interrupted_at
-        temporary = state_path.with_name(state_path.name + ".tmp")
-        temporary.write_text(
-            json.dumps(state, indent=2) + "\n", encoding="utf-8"
-        )
-        temporary.replace(state_path)
-
-
-def _delete_incomplete_run(
-    repository_root: Path,
-    entry: ResultEntry,
-    *,
-    delete_private_inputs: bool,
-) -> list[Path]:
-    run = _validated_incomplete_run(repository_root, entry)
-    if _run_process_is_active(run):
-        raise RuntimeError(
-            "This temporary queue is active. Stop it before deletion."
-        )
-    shutil.rmtree(run)
-    return [run]
-
-
-def incomplete_resume_source(transaction: Path) -> tuple[str, Path]:
-    """Return ``("queue"|"run", path)`` for an incomplete transaction."""
-    queue = transaction / "requested_queue.yaml"
-    if queue.is_file():
-        return "queue", queue
-    resolved_queue = transaction / "resolved" / "queue.yaml"
-    if resolved_queue.is_file():
-        return "queue", resolved_queue
-    manifests = sorted(transaction.rglob("run_manifest.json"))
-    if not manifests:
-        raise RuntimeError(
-            f"Temporary transaction has no resumable queue or run: {transaction}"
-        )
-    incomplete = []
-    for path in manifests:
-        try:
-            status = json.loads(path.read_text(encoding="utf-8")).get(
-                "status"
-            )
-        except Exception:
-            status = None
-        if status not in {"completed", "duplicate_skipped"}:
-            incomplete.append(path.parent)
-    return "run", (incomplete or [manifests[-1].parent])[0]
-
-
-def find_incomplete_transaction(
-    repository_root: Path, run_id_or_path: str
-) -> Path:
-    candidate = Path(run_id_or_path).expanduser()
-    if candidate.is_dir():
-        resolved = candidate.resolve()
-        temporary = (
-            repository_root.resolve() / "workspace" / "temporary_runs"
-        )
-        if not resolved.is_relative_to(temporary):
-            raise RuntimeError(
-                "--resume accepts only workspace/temporary_runs transactions"
-            )
-        return resolved
-    matches = [
-        entry.path
-        for entry in incomplete_runs(repository_root)
-        if entry.run_id == run_id_or_path
-        or entry.path.name == run_id_or_path
-    ]
-    if not matches:
-        raise FileNotFoundError(
-            f"Incomplete queue not found: {run_id_or_path}"
-        )
-    if len(matches) > 1:
-        raise RuntimeError(
-            f"Incomplete queue ID is ambiguous: {run_id_or_path}"
-        )
-    return matches[0]
-
-
-def _remove_failed_queue_jobs(transaction: Path, console: Console) -> None:
-    queue_path = transaction / "requested_queue.yaml"
-    state_path = transaction / "queue_state.json"
-    if not queue_path.is_file() or not state_path.is_file():
-        raise RuntimeError(
-            "This transaction has no editable schema-v5 queue manifest"
-        )
-    queue_payload = yaml.safe_load(
-        queue_path.read_text(encoding="utf-8")
-    ) or {}
-    state = _transaction_payload(transaction, "queue_state.json")
-    entry_state = state.get("entries", {})
-    removable_statuses = {
-        "failed",
-        "failed_preflight",
-        "interrupted",
-        "waiting_for_selection",
-        "waiting_for_observation_review",
-        "skipped_dependency",
-    }
-    candidates = [
-        item
-        for item in queue_payload.get("entries", [])
-        if str(entry_state.get(item.get("id"), {}).get("status"))
-        in removable_statuses
-    ]
-    if not candidates:
-        console.print("No failed or blocked queue jobs can be removed.")
-        return
-    table = Table(title="Failed/blocked jobs")
-    table.add_column("#", justify="right")
-    table.add_column("Job")
-    table.add_column("Status")
-    table.add_column("Config", overflow="fold")
-    for index, item in enumerate(candidates, 1):
-        row = entry_state.get(item["id"], {})
-        table.add_row(
-            str(index),
-            str(item["id"]),
-            str(row.get("status", "unknown")),
-            str(item.get("config", "")),
-        )
-    console.print(table)
-    raw = typer.prompt(
-        "Job number(s), comma-separated, all, or 0 = back",
-        default="0",
-    ).strip().lower()
-    if raw == "0":
-        return
-    if raw == "all":
-        selected = list(range(1, len(candidates) + 1))
-    else:
-        try:
-            selected = list(
-                dict.fromkeys(
-                    int(value.strip())
-                    for value in raw.split(",")
-                    if value.strip()
-                )
-            )
-        except ValueError as exc:
-            raise typer.BadParameter(
-                "Use comma-separated job numbers or 'all'"
-            ) from exc
-    if (
-        not selected
-        or min(selected) < 1
-        or max(selected) > len(candidates)
-    ):
-        raise typer.BadParameter("Invalid failed job number")
-    removed_ids = {candidates[index - 1]["id"] for index in selected}
-    remaining = [
-        item
-        for item in queue_payload.get("entries", [])
-        if item.get("id") not in removed_ids
-    ]
-    if not remaining:
-        raise RuntimeError(
-            "Removing every job would leave an empty queue; delete the "
-            "temporary queue instead"
-        )
-    blocked = [
-        str(item.get("id"))
-        for item in remaining
-        if removed_ids.intersection(item.get("depends_on", []))
-    ]
-    if blocked:
-        raise RuntimeError(
-            "Also remove dependent jobs before their prerequisites: "
-            + ", ".join(blocked)
-        )
-    if not typer.confirm(
-        "Remove these jobs from the queue? Their temporary job outputs are "
-        "deleted; shared capture and observations remain.",
-        default=False,
-    ):
-        return
-    queue_payload["entries"] = remaining
-    temporary = queue_path.with_suffix(".yaml.tmp")
-    temporary.write_text(
-        yaml.safe_dump(
-            queue_payload, sort_keys=False, allow_unicode=True
-        ),
-        encoding="utf-8",
-    )
-    temporary.replace(queue_path)
-    for job_id in removed_ids:
-        entry_state.pop(job_id, None)
-        state.get("source_fingerprints", {}).pop(job_id, None)
-        state.get("resolved_configs", {}).pop(job_id, None)
-        shutil.rmtree(transaction / "jobs" / job_id, ignore_errors=True)
-        for path in (transaction / "resolved").glob(f"*_{job_id}_resolved.yaml"):
-            path.unlink(missing_ok=True)
-    state["updated_at"] = datetime.now().astimezone().isoformat(
-        timespec="seconds"
-    )
-    temporary_state = state_path.with_name(state_path.name + ".tmp")
-    temporary_state.write_text(
-        json.dumps(state, indent=2) + "\n", encoding="utf-8"
-    )
-    temporary_state.replace(state_path)
-    console.print(
-        "Removed queue job(s): " + ", ".join(sorted(removed_ids))
-    )
-
-
-def manage_incomplete_runs(
-    repository_root: Path, console: Console
-) -> Path | None:
-    entries = incomplete_runs(repository_root)
-    if not entries:
-        console.print("No incomplete runs exist.")
-        return None
-    table = Table(title="Incomplete runs")
-    table.add_column("#", justify="right")
-    table.add_column("Dataset")
-    table.add_column("Run")
-    table.add_column("Status")
-    table.add_column("Current/next stage")
-    for index, entry in enumerate(entries, 1):
-        table.add_row(
-            str(index),
-            entry.dataset_id,
-            entry.run_id,
-            entry.status,
-            _active_run_stage(entry.path),
-        )
-    console.print(table)
-    raw_selection = typer.prompt(
-        "Run number(s), comma-separated, all, or 0 = back",
-        default="1",
-    ).strip().lower()
-    if raw_selection == "0":
-        return None
-    if raw_selection == "all":
-        selected_numbers = list(range(1, len(entries) + 1))
-    else:
-        try:
-            selected_numbers = list(
-                dict.fromkeys(
-                    int(value.strip())
-                    for value in raw_selection.split(",")
-                    if value.strip()
-                )
-            )
-        except ValueError as exc:
-            raise typer.BadParameter(
-                "Use one number, comma-separated numbers, or 'all'"
-            ) from exc
-    if (
-        not selected_numbers
-        or min(selected_numbers) < 1
-        or max(selected_numbers) > len(entries)
-    ):
-        raise typer.BadParameter("Invalid incomplete run number")
-    selected_entries = [entries[number - 1] for number in selected_numbers]
-    if len(selected_entries) > 1:
-        targets = "\n".join(f"- {entry.path}" for entry in selected_entries)
-        console.print(
-            Panel(
-                f"{targets}\n\nOnly incomplete run folders will be deleted. "
-                "Shared/content-addressed inputs are protected.",
-                title="Bulk-delete incomplete runs",
-            )
-        )
-        if not typer.confirm(
-            f"Delete these {len(selected_entries)} incomplete runs?",
-            default=False,
-        ):
-            console.print("Deletion cancelled.")
-            return None
-        removed: list[Path] = []
-        for selected_entry in selected_entries:
-            if _run_process_is_active(selected_entry.path):
-                _interrupt_incomplete_run(selected_entry.path)
-            removed.extend(
-                _delete_incomplete_run(
-                    repository_root,
-                    selected_entry,
-                    delete_private_inputs=False,
-                )
-            )
-        console.print(
-            "Deleted incomplete run folders:\n"
-            + "\n".join(f"- {path}" for path in removed)
-        )
-        return None
-    entry = selected_entries[0]
-    action = _choice(
-        "Incomplete run action",
-        {
-            "1": "resume; completed stages are skipped",
-            "2": "stop/abort the active run but keep all files for a later resume",
-            "3": "remove failed/blocked jobs from this queue",
-            "4": "delete this complete temporary queue including capture and work data",
-            "0": "back to main menu",
-        },
-        "1",
-    )
-    if action == "0":
-        return None
-    if action == "1":
-        if _run_process_is_active(entry.path):
-            raise RuntimeError(
-                "This run is already active in another terminal. Do not start it twice."
-            )
-        return entry.path
-    if action == "2":
-        _interrupt_incomplete_run(entry.path)
-        console.print(
-            "Run stopped and marked interrupted. Its files remain resumable."
-        )
-        return None
-    if action == "3":
-        _remove_failed_queue_jobs(entry.path, console)
-        return None
-    console.print(
-        Panel(
-            f"Temporary queue: {entry.path}\n"
-            "This removes its capture, prepared frames, observations, job "
-            "outputs and logs. Published results and data_local are untouched.\n"
-            "This deletion cannot be undone.",
-            title="Confirm deletion",
-        )
-    )
-    if not typer.confirm("Delete the selected incomplete run?", default=False):
-        console.print("Deletion cancelled.")
-        return None
-    if _run_process_is_active(entry.path):
-        _interrupt_incomplete_run(entry.path)
-    removed = _delete_incomplete_run(
-        repository_root, entry, delete_private_inputs=True
-    )
-    console.print("Deleted:\n" + "\n".join(f"- {path}" for path in removed))
-    return None
+from .ui.run_management import (
+    _active_run_stage,
+    _delete_incomplete_run,
+    _interrupt_incomplete_run,
+    _manifest_process_is_active,
+    _remove_failed_queue_jobs,
+    _run_process_is_active,
+    _transaction_payload,
+    _validated_incomplete_run,
+    find_incomplete_transaction,
+    incomplete_resume_source,
+    incomplete_runs,
+    manage_incomplete_runs,
+)
